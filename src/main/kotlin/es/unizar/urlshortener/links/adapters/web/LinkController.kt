@@ -69,8 +69,7 @@ class LinkController(
     }
 
     @GetMapping(
-        value = ["/{hash}"],
-        headers = ["Accept=image/png"],
+        value = ["/api/link/{hash}/qr"],
         produces = [MediaType.IMAGE_PNG_VALUE],
     )
     fun qrCode(
@@ -115,5 +114,11 @@ class LinkController(
     }
 
     @ExceptionHandler(UrlExpiredException::class)
-    fun expiredUrl(): ResponseEntity<Void> = ResponseEntity.status(HttpStatus.GONE).build()
+    fun expiredUrl(ex: UrlExpiredException): ResponseEntity<ProblemDetail> {
+        val problem = ProblemDetail.forStatusAndDetail(HttpStatus.GONE, ex.message ?: "Link expired")
+        problem.title = "Gone"
+        problem.type = URI.create("about:blank")
+        problem.instance = ServletUriComponentsBuilder.fromCurrentRequestUri().build().toUri()
+        return ResponseEntity.status(HttpStatus.GONE).body(problem)
+    }
 }

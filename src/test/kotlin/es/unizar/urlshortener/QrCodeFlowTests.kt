@@ -27,6 +27,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPat
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.request
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.io.ByteArrayInputStream
+import java.time.Instant
 import javax.imageio.ImageIO
 
 @SpringBootTest
@@ -41,11 +42,11 @@ class QrCodeFlowTests {
 
     @Test
     fun `pedir un QR devuelve un PNG con la URL corta y no registra clics`() {
-        val hash = createLink()
+        val link = createLink()
 
         val initial =
             mockMvc
-                .perform(get("/$hash").accept(MediaType.IMAGE_PNG))
+                .perform(get("/api/link/${link.hash}/qr").accept(MediaType.IMAGE_PNG))
                 .andExpect(request().asyncStarted())
                 .andReturn()
 
@@ -59,27 +60,45 @@ class QrCodeFlowTests {
         val image = ImageIO.read(ByteArrayInputStream(result.response.contentAsByteArray))
         assertNotNull(image)
         val bitmap = BinaryBitmap(HybridBinarizer(BufferedImageLuminanceSource(image)))
-        assertEquals("http://localhost/$hash", MultiFormatReader().decode(bitmap).text)
-        assertEquals(0, events.stream(ClickLoggedEvent::class.java).filter { it.hash == hash }.count())
+        assertEquals(link.location, MultiFormatReader().decode(bitmap).text)
+        assertEquals(0, events.stream(ClickLoggedEvent::class.java).filter { it.hash == link.hash }.count())
     }
 
     @Test
-    fun `una peticion normal sigue redirigiendo a la URL original`() {
-        val hash = createLink()
+    fun `el endpoint QR acepta comodines y ausencia de Accept`() {
+        val link = createLink()
 
-        mockMvc
-            .perform(get("/$hash"))
-            .andExpect(status().isTemporaryRedirect)
-            .andExpect(header().string(HttpHeaders.LOCATION, "https://example.com/qr"))
-    }
+        for (accept in listOf(MediaType.valueOf("image/*"), MediaType.ALL, null)) {
+            val request = get("/api/link/${link.hash}/qr")
+            if (accept != null) {
+                request.accept(accept)
+            }
 
-    @Test
-    fun `otras cabeceras Accept siguen usando la redireccion normal`() {
-        val hash = createLink()
+            val initial =
+                mockMvc
+                    .perform(request)
+                    .andExpect(request().asyncStarted())
+                    .andReturn()
 
-        for (accept in listOf(MediaType.ALL, MediaType.TEXT_HTML)) {
             mockMvc
-                .perform(get("/$hash").accept(accept))
+                .perform(asyncDispatch(initial))
+                .andExpect(status().isOk)
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, MediaType.IMAGE_PNG_VALUE))
+        }
+    }
+
+    @Test
+    fun `una peticion normal siempre redirige a la URL original`() {
+        val link = createLink()
+
+        for (accept in listOf<MediaType?>(null, MediaType.IMAGE_PNG, MediaType.valueOf("image/*"), MediaType.ALL, MediaType.TEXT_HTML)) {
+            val request = get("/${link.hash}")
+            if (accept != null) {
+                request.accept(accept)
+            }
+
+            mockMvc
+                .perform(request)
                 .andExpect(status().isTemporaryRedirect)
                 .andExpect(header().string(HttpHeaders.LOCATION, "https://example.com/qr"))
         }
@@ -89,8 +108,9 @@ class QrCodeFlowTests {
     fun `pedir el QR de una URL inexistente devuelve 404 sin imagen`() {
         val result =
             mockMvc
-                .perform(get("/unknown-qr").accept(MediaType.IMAGE_PNG))
+                .perform(get("/api/link/unknown-qr/qr").accept(MediaType.IMAGE_PNG))
                 .andExpect(status().isNotFound)
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_PROBLEM_JSON_VALUE))
                 .andExpect(jsonPath("$.status").value(404))
                 .andReturn()
 
@@ -106,24 +126,59 @@ class QrCodeFlowTests {
 
         val result =
             mockMvc
-                .perform(get("/$hash").accept(MediaType.IMAGE_PNG))
+                .perform(get("/api/link/$hash/qr").accept(MediaType.IMAGE_PNG))
                 .andExpect(status().isGone)
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_PROBLEM_JSON_VALUE))
                 .andExpect(jsonPath("$.status").value(410))
                 .andReturn()
 
         assertNotEquals(MediaType.IMAGE_PNG_VALUE, result.response.contentType?.toString())
     }
 
-    private fun createLink(): String {
+    @Test
+    fun `pedir el QR de una URL caducada devuelve 410 sin imagen`() {
+        val link = createLink(Instant.now().plusSeconds(1))
+        Thread.sleep(1_100)
+
         val result =
             mockMvc
-                .perform(
-                    post("/api/link")
-                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                        .param("url", "https://example.com/qr"),
-                ).andExpect(status().isCreated)
+                .perform(get("/api/link/${link.hash}/qr").accept(MediaType.IMAGE_PNG))
+                .andExpect(status().isGone)
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_PROBLEM_JSON_VALUE))
+                .andExpect(jsonPath("$.status").value(410))
                 .andReturn()
-        return read<String>(result.response.contentAsString, "$.hash")
+
+        assertNotEquals(MediaType.IMAGE_PNG_VALUE, result.response.contentType?.toString())
+    }
+
+    @Test
+    fun `pedir el QR con un formato incompatible devuelve 406`() {
+        val link = createLink()
+
+        mockMvc
+            .perform(get("/api/link/${link.hash}/qr").accept(MediaType.TEXT_HTML))
+            .andExpect(status().isNotAcceptable)
+            .andExpect(header().string(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_PROBLEM_JSON_VALUE))
+            .andExpect(jsonPath("$.status").value(406))
+    }
+
+    private fun createLink(expirationTime: Instant? = null): CreatedLink {
+        val request =
+            post("/api/link")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("url", "https://example.com/qr")
+        if (expirationTime != null) {
+            request.param("expirationTime", expirationTime.toString())
+        }
+        val result =
+            mockMvc
+                .perform(request)
+                .andExpect(status().isCreated)
+                .andReturn()
+        return CreatedLink(
+            hash = read(result.response.contentAsString, "$.hash"),
+            location = requireNotNull(result.response.getHeader(HttpHeaders.LOCATION)),
+        )
     }
 
     private fun createManagedLink(): Pair<String, String> {
@@ -138,4 +193,9 @@ class QrCodeFlowTests {
         return read<String>(result.response.contentAsString, "$.hash") to
             read<String>(result.response.contentAsString, "$.managementKey")
     }
+
+    private data class CreatedLink(
+        val hash: String,
+        val location: String,
+    )
 }
