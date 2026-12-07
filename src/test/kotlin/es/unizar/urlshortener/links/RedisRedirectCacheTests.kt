@@ -72,14 +72,14 @@ class RedisRedirectCacheTests {
     @Autowired
     lateinit var store: ShortUrlStore
 
-    // Entradas de redis a eliminar
+    // Claves de cache que deben limpiarse al terminar
     private val hashes = mutableListOf<String>()
 
-    // Entradas de PostgreSQL a eliminar
+    // URLs creadas que deben eliminarse al terminar
     private val storedHashes = mutableListOf<String>()
 
     @AfterEach
-    fun limpiarRedis() {
+    fun limpiarDatosCreados() {
         // Eliminamos las entradas creadas en Redis
         hashes.forEach(cache::evict)
 
@@ -91,22 +91,23 @@ class RedisRedirectCacheTests {
     }
 
     @Test
-    fun `dos adaptadores comparten la entrada Redis y su eliminacion`() {
+    fun `dos instancias del adaptador comparten la misma cache Redis`() {
         val hash = "redis-${UUID.randomUUID()}"
         hashes.add(hash)
         val shortUrl = ShortUrl(hash = hash, target = "https://example.com/$hash")
 
-        // Simulamos dos accesos a la misma cache Redis
-        val app1Cache = cache
-        val app2Cache = RedisRedirectCache(redis, ttl)
+        // Creamos dos adaptadores que utilizan el mismo Redis
+        val cache1 = RedisRedirectCache(redis, ttl)
+        val cache2 = RedisRedirectCache(redis, ttl)
 
-        // El primero guarda la URL y el segundo debe poder recuperarla
-        app1Cache.put(shortUrl)
-        assertEquals(shortUrl.target, app2Cache.get(hash)?.target)
+        // Una entrada guardada por uno puede recuperarse desde el otro
+        cache1.put(shortUrl)
+        assertEquals(shortUrl.target, cache2.get(hash)?.target)
 
-        // Si uno elimina la entrada, el otro tampoco debe encontrarla
-        app1Cache.evict(hash)
-        assertNull(app2Cache.get(hash))
+        // Al eliminarla, deja de estar disponible para ambos
+        cache2.evict(hash)
+        assertNull(cache1.get(hash))
+        assertNull(cache2.get(hash))
     }
 
     @Test

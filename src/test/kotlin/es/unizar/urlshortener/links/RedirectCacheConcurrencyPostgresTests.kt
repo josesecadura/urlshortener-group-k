@@ -138,7 +138,7 @@ class RedirectCacheConcurrencyPostgresTests {
         return pidRedireccion
     }
 
-    // // Comprobamos que el DELETE espera por el bloqueo y no por otro motivo
+    // Comprobamos que el DELETE espera por el bloqueo y no por otro motivo
     private fun esperarBloqueo(
         pid: Int,
         desactivacion: Future<*>,

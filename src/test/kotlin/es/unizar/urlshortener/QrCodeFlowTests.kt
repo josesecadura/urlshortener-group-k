@@ -6,6 +6,7 @@ import com.google.zxing.client.j2se.BufferedImageLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.jayway.jsonpath.JsonPath.read
 import es.unizar.urlshortener.clicks.ClickLoggedEvent
+import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -28,6 +29,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPat
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.request
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.io.ByteArrayInputStream
+import java.time.Duration
 import java.time.Instant
 import javax.imageio.ImageIO
 
@@ -162,8 +164,12 @@ class QrCodeFlowTests {
 
     @Test
     fun `pedir el QR de una URL caducada devuelve 410 sin imagen`() {
-        val link = createLink(Instant.now().plusSeconds(1))
-        Thread.sleep(1_100)
+        val expirationTime = Instant.now().plusSeconds(2)
+        val link = createLink(expirationTime)
+
+        await().atMost(Duration.ofSeconds(5)).until {
+            Instant.now().isAfter(expirationTime)
+        }
 
         val result =
             mockMvc

@@ -127,7 +127,7 @@ class RedirectCacheRabbitmqTests {
         cache.put(store.findByHash(link.hash).orElseThrow())
         assertNotNull(cache.get(link.hash))
 
-        // Enviamos directamente a RabbitMQ para que el listener local no pueda borrar la clave.
+        // Enviamos el mensaje a RabbitMQ para que el listener local no pueda borrar la clave
         rabbit.convertAndSend(EXCHANGE, ROUTING_KEY, ShortUrlUpdatedEvent(link.hash))
 
         await().atMost(Duration.ofSeconds(10)).untilAsserted {
