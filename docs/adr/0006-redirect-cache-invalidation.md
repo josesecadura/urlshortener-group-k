@@ -23,10 +23,10 @@ En la primera versión, `links` publicaba y consumía `ShortUrlUpdatedEvent(hash
 5. **Recuperación.** El planificador compartido con ShedLock revisa por defecto cada cinco minutos las publicaciones pendientes de más de 30 segundos. El registro permite recuperar la misma publicación al volver RabbitMQ. Spring Modulith también tiene habilitado el reenvío de pendientes al reiniciar la aplicación. [ScheduledTasks.kt](../../src/main/kotlin/es/unizar/urlshortener/links/scheduling/ScheduledTasks.kt) · [application.yaml](../../src/main/resources/application.yaml)
 6. **Una cola para ambas réplicas.** El exchange `links.cache-invalidation` envía con la clave `cache.invalidate` a la cola durable `links.cache-invalidation.queue`. Cualquiera de las dos réplicas puede consumir el mensaje y borrar la clave compartida mediante `InvalidateRedirectCache`. Repetir el borrado es seguro. Compose activa `docker,broker` en ambas réplicas y guarda los datos de RabbitMQ en `rabbitdata`. [Configuración de la cola](../../src/main/kotlin/es/unizar/urlshortener/links/adapters/messageBroker/RedirectCacheBrokerConfiguration.kt) · [Consumidor](../../src/main/kotlin/es/unizar/urlshortener/links/adapters/messageBroker/RedirectCacheBroker.kt) · [docker-compose.yml](../../docker-compose.yml)
 
-## Integración pendiente con la 0009
+## Integración con la 0009
 
-- En la rama actual, `redirect()` intenta borrar la URL caducada y lanza `UrlExpiredException`. La excepción revierte el borrado y la publicación. Al integrar la 0009 hay que conservar su corrección del rollback y mantener `ShortUrlUpdatedEvent`. Se comprobará que la petición que ejecuta el borrado devuelve `410` y las siguientes devuelven `404`.
-- Al integrar el barrido de la 0009 hay que usar el mismo `now` para seleccionar y borrar. Así cada fila eliminada por el barrido queda incluida entre los hashes para los que se publica el evento. [LinkService.kt](../../src/main/kotlin/es/unizar/urlshortener/links/application/LinkService.kt)
+- La integración con la caducidad está completada. `redirect()` y `resolve()` usan `noRollbackFor = [UrlExpiredException::class]`, por lo que al detectar una URL caducada se conservan su borrado y la publicación de `UrlExpirationEvent` y `ShortUrlUpdatedEvent` antes de devolver `410`. Una petición posterior puede devolver `404` al no existir ya el enlace.
+- El barrido periódico usa el mismo `now` para seleccionar y borrar las URLs caducadas. Publica los eventos correspondientes para cada hash, por lo que se conserva la invalidación de caché tras el commit. [LinkService.kt](../../src/main/kotlin/es/unizar/urlshortener/links/application/LinkService.kt)
 
 ## Alternativas consideradas
 
