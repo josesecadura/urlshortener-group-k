@@ -3,7 +3,7 @@ package es.unizar.urlshortener.links
 
 import es.unizar.urlshortener.PostgresContainer
 import es.unizar.urlshortener.RedisTestContainerConfiguration
-import es.unizar.urlshortener.links.application.CreateManagedShortUrl
+import es.unizar.urlshortener.links.application.CreateShortUrl
 import es.unizar.urlshortener.links.application.RedirectCache
 import es.unizar.urlshortener.links.application.ShortUrlStore
 import org.awaitility.Awaitility.await
@@ -40,7 +40,7 @@ import java.util.concurrent.TimeUnit.SECONDS
 @TestPropertySource(properties = ["urlshortener.redirect-cache.provider=redis"])
 class RedirectCacheConcurrencyPostgresTests {
     @Autowired
-    lateinit var createManaged: CreateManagedShortUrl
+    lateinit var createShortUrl: CreateShortUrl
 
     @Autowired
     lateinit var store: ShortUrlStore
@@ -57,7 +57,7 @@ class RedirectCacheConcurrencyPostgresTests {
     @Test
     @Timeout(45)
     fun `la desactivacion espera al relleno de Redis y el enlace queda fuera de cache`() {
-        val created = createManaged.createManaged("https://example.com/${UUID.randomUUID()}")
+        val created = createShortUrl.create("https://example.com/${UUID.randomUUID()}")
         val hash = created.hash
         val continuar = CountDownLatch(1)
         val executor = Executors.newFixedThreadPool(2)
@@ -105,8 +105,8 @@ class RedirectCacheConcurrencyPostgresTests {
     ) {
         mockMvc
             .perform(
-                delete("/api/managed-links/$hash")
-                    .header("Authorization", "Bearer $managementKey"),
+                delete("/api/link/$hash")
+                    .header("X-Management-Key", managementKey),
             ).andExpect(status().isNoContent)
     }
 

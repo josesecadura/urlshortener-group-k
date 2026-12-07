@@ -20,7 +20,6 @@ class LinkService(
     private val cache: RedirectCache,
     private val events: ApplicationEventPublisher,
 ) : CreateShortUrl,
-    CreateManagedShortUrl,
     DeactivateManagedShortUrl,
     InvalidateRedirectCache,
     RedirectShortUrl,
@@ -33,21 +32,7 @@ class LinkService(
         // se indica con Future para que solo se admita si la fecha es futura, si se introduce una fecha antigua devuelve 400 Bad Request
     ): CreatedShortUrl {
         val trimmed = url.trim()
-        require(trimmed.isNotEmpty()) { "url must not be blank" }
-        if (!validator.isValid(trimmed)) {
-            throw InvalidUrlException(trimmed)
-        }
-        val stored = store.insert(ShortUrl(hash = codes.next(), target = trimmed, expirationTime = expirationTime))
-        events.publishEvent(ShortUrlCreatedEvent(hash = stored.hash, target = stored.target))
-        return CreatedShortUrl(hash = stored.hash, target = stored.target)
-    }
-
-    // Separamos esta creacion para no cambiar el comportamiento del endpoint original
-    @Transactional
-    override fun createManaged(url: String): ManagedShortUrlCreated {
-        val trimmed = url.trim()
-        require(trimmed.isNotEmpty()) { "url must not be blank" }
-        if (!validator.isValid(trimmed)) {
+        if (trimmed.isEmpty() || !validator.isValid(trimmed)) {
             throw InvalidUrlException(trimmed)
         }
         // Devolvemos la clave al usuario, pero solo guardamos su hash en la BD
@@ -58,10 +43,11 @@ class LinkService(
                     hash = codes.next(),
                     target = trimmed,
                     managementKeyHash = key.sha256,
+                    expirationTime = expirationTime,
                 ),
             )
         events.publishEvent(ShortUrlCreatedEvent(hash = stored.hash, target = stored.target))
-        return ManagedShortUrlCreated(
+        return CreatedShortUrl(
             hash = stored.hash,
             target = stored.target,
             managementKey = key.plaintext,
@@ -78,16 +64,17 @@ class LinkService(
         if (expectedDigest == null || !ManagementKeys.matches(expectedDigest, managementKey)) {
             throw InvalidManagementKeyException()
         }
-        // Si ya se desactivo, no hay que volver a modificarla
-        if (existing.deactivatedAt != null) return
-
+        // La consulta solo cambia la fila si su fecha de desactivación sigue vacía.
         val deactivatedAt = Instant.now()
         val updated = store.deactivate(hash, expectedDigest, deactivatedAt)
-        // Solo avisamos a otros modulos si la URL se ha desactivado
-        if (updated == 1) {
-            events.publishEvent(ShortUrlDeactivatedEvent(hash = hash, deactivatedAt = deactivatedAt))
-            events.publishEvent(ShortUrlUpdatedEvent(hash = hash))
+        if (updated == 0) {
+            // Otra petición ya la desactivó, aunque las dos hubieran leído la URL activa.
+            throw UrlDeactivatedException(hash)
         }
+
+        // Solo la petición que cambió la fila avisa a analytics e invalida la caché.
+        events.publishEvent(ShortUrlDeactivatedEvent(hash = hash, deactivatedAt = deactivatedAt))
+        events.publishEvent(ShortUrlUpdatedEvent(hash = hash))
     }
 
     override fun invalidate(hash: String) = cache.evict(hash)

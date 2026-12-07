@@ -1,7 +1,9 @@
 package es.unizar.urlshortener.links.adapters.web
 
 import es.unizar.urlshortener.links.application.CreateShortUrl
+import es.unizar.urlshortener.links.application.DeactivateManagedShortUrl
 import es.unizar.urlshortener.links.application.GenerateQrCode
+import es.unizar.urlshortener.links.application.InvalidManagementKeyException
 import es.unizar.urlshortener.links.application.InvalidUrlException
 import es.unizar.urlshortener.links.application.LinkNotFoundException
 import es.unizar.urlshortener.links.application.RedirectShortUrl
@@ -14,6 +16,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ProblemDetail
 import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -29,11 +32,13 @@ import java.util.concurrent.CompletableFuture
 data class ShortUrlResponse(
     val url: String,
     val hash: String,
+    val managementKey: String,
 )
 
 @RestController
 class LinkController(
     private val createShortUrl: CreateShortUrl,
+    private val deactivateManagedShortUrl: DeactivateManagedShortUrl,
     private val redirectShortUrl: RedirectShortUrl,
     private val resolveShortUrl: ResolveShortUrl,
     private val generateQrCode: GenerateQrCode,
@@ -51,9 +56,21 @@ class LinkController(
     ): ResponseEntity<ShortUrlResponse> {
         val created = createShortUrl.create(url, expirationTime)
         val location = shortUrl(created.hash)
-        return ResponseEntity.created(location).body(
-            ShortUrlResponse(url = location.toString(), hash = created.hash),
-        )
+        // La respuesta contiene la única copia de la clave que recibe el usuario.
+        return ResponseEntity
+            .created(location)
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .body(ShortUrlResponse(url = location.toString(), hash = created.hash, managementKey = created.managementKey))
+    }
+
+    @DeleteMapping("/api/link/{hash}")
+    fun deactivate(
+        @PathVariable hash: String,
+        @RequestHeader(name = "X-Management-Key", required = false) managementKey: String?,
+    ): ResponseEntity<Void> {
+        // Si falta la cabecera, la clave vacía tampoco coincide con el resumen guardado.
+        deactivateManagedShortUrl.deactivate(hash, managementKey.orEmpty())
+        return ResponseEntity.noContent().build()
     }
 
     @GetMapping("/{hash}")
@@ -91,6 +108,15 @@ class LinkController(
     @ExceptionHandler(InvalidUrlException::class)
     fun invalidUrl(ex: InvalidUrlException): ResponseEntity<Map<String, String>> =
         ResponseEntity.badRequest().body(mapOf("error" to (ex.message ?: "invalid url")))
+
+    @ExceptionHandler(InvalidManagementKeyException::class)
+    fun forbidden(ex: InvalidManagementKeyException): ResponseEntity<ProblemDetail> {
+        val problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.message ?: "Invalid management key")
+        problem.title = "Forbidden"
+        problem.type = URI.create("about:blank")
+        problem.instance = ServletUriComponentsBuilder.fromCurrentRequestUri().build().toUri()
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(problem)
+    }
 
     @ExceptionHandler(LinkNotFoundException::class)
     fun notFound(ex: LinkNotFoundException): ResponseEntity<ProblemDetail> {

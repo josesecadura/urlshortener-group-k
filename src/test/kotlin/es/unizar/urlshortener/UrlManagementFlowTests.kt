@@ -2,6 +2,7 @@ package es.unizar.urlshortener
 
 import com.jayway.jsonpath.JsonPath.read
 import es.unizar.urlshortener.analytics.adapters.persistence.JpaLinkStatsRepository
+import es.unizar.urlshortener.clicks.ClickLoggedEvent
 import es.unizar.urlshortener.links.ShortUrlDeactivatedEvent
 import es.unizar.urlshortener.links.adapters.persistence.JpaShortUrlRepository
 import org.awaitility.Awaitility.await
@@ -14,12 +15,14 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED
+import org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON
 import org.springframework.test.context.event.ApplicationEvents
 import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
@@ -55,8 +58,9 @@ class UrlManagementFlowTests {
             .andExpect(header().string("Location", "https://example.com/managed"))
 
         mockMvc
-            .perform(delete("/api/managed-links/$hash").header("Authorization", "Bearer $key"))
+            .perform(delete("/api/link/$hash").header("X-Management-Key", key))
             .andExpect(status().isNoContent)
+            .andExpect(content().string(""))
 
         mockMvc
             .perform(get("/$hash"))
@@ -64,22 +68,33 @@ class UrlManagementFlowTests {
             .andExpect(header().doesNotExist("Location"))
             .andExpect(jsonPath("$.status").value(410))
 
-        // Repetir la desactivacion no debe dar error
+        // El segundo DELETE encuentra el enlace, pero ya está desactivado.
         mockMvc
-            .perform(delete("/api/managed-links/$hash").header("Authorization", "Bearer $key"))
-            .andExpect(status().isNoContent)
+            .perform(delete("/api/link/$hash").header("X-Management-Key", key))
+            .andExpect(status().isGone)
+            .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(410))
 
         // Se cuentan los avisos de este enlace aunque se haya enviado el DELETE dos veces
         val published = deactivations(hash)
         assertEquals(1, published.size)
 
+        // Solo el GET anterior a la baja puede publicar un clic.
+        assertEquals(1L, events.stream(ClickLoggedEvent::class.java).filter { it.hash == hash }.count())
+        comprobarEstadisticas(hash, published.single())
+    }
+
+    private fun comprobarEstadisticas(
+        hash: String,
+        event: ShortUrlDeactivatedEvent,
+    ) {
         // Se espera a que lleguen tanto el clic anterior como la desactivación
         await().atMost(Duration.ofSeconds(5)).untilAsserted {
             val row = stats.findById(hash).orElse(null)
             assertEquals(1L, row?.totalClicks)
             // La base de datos guarda la fecha con menos precisión que Instant
             val date = row?.deactivatedAt
-            assertTrue(date != null && Duration.between(published.single().deactivatedAt, date).abs() <= Duration.ofMillis(1))
+            assertTrue(date != null && Duration.between(event.deactivatedAt, date).abs() <= Duration.ofMillis(1))
         }
         mockMvc.perform(get("/api/stats/$hash")).andExpect(jsonPath("$.deactivatedAt").doesNotExist())
     }
@@ -89,8 +104,9 @@ class UrlManagementFlowTests {
         val (hash, key) = createManagedLink()
 
         mockMvc
-            .perform(delete("/api/managed-links/$hash").header("Authorization", "Bearer wrong-key"))
+            .perform(delete("/api/link/$hash").header("X-Management-Key", "wrong-key"))
             .andExpect(status().isForbidden)
+            .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.status").value(403))
 
         mockMvc
@@ -106,25 +122,25 @@ class UrlManagementFlowTests {
         }
 
         mockMvc
-            .perform(delete("/api/managed-links/$hash").header("Authorization", "Bearer $key"))
+            .perform(delete("/api/link/$hash").header("X-Management-Key", key))
             .andExpect(status().isNoContent)
     }
 
     @Test
     fun `deactivation requires a key`() {
-        val (hash, _) = createManagedLink()
+        val (hash, key) = createManagedLink()
 
         mockMvc
-            .perform(delete("/api/managed-links/$hash"))
+            .perform(delete("/api/link/$hash"))
             .andExpect(status().isForbidden)
 
         mockMvc
-            .perform(delete("/api/managed-links/$hash").header("Authorization", "Bearer "))
+            .perform(delete("/api/link/$hash").header("X-Management-Key", ""))
             .andExpect(status().isForbidden)
 
-        // Se envía una clave con un esquema distinto de Bearer
+        // Aunque la clave sea correcta, la cabecera antigua no autoriza la baja.
         mockMvc
-            .perform(delete("/api/managed-links/$hash").header("Authorization", "Basic incorrecta"))
+            .perform(delete("/api/link/$hash").header("Authorization", "Bearer $key"))
             .andExpect(status().isForbidden)
 
         mockMvc
@@ -135,8 +151,9 @@ class UrlManagementFlowTests {
     @Test
     fun `unknown link cannot be deactivated`() {
         mockMvc
-            .perform(delete("/api/managed-links/nonexistent").header("Authorization", "Bearer some-key"))
+            .perform(delete("/api/link/nonexistent").header("X-Management-Key", "some-key"))
             .andExpect(status().isNotFound)
+            .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.status").value(404))
     }
 
@@ -146,7 +163,7 @@ class UrlManagementFlowTests {
         // Se prueban por separado los tres valores que no se pueden acortar
         for (url in listOf("no-es-una-url", "", "   ")) {
             mockMvc
-                .perform(post("/api/managed-links").contentType(APPLICATION_FORM_URLENCODED).param("url", url))
+                .perform(post("/api/link").contentType(APPLICATION_FORM_URLENCODED).param("url", url))
                 .andExpect(status().isBadRequest)
             assertEquals(before, links.count())
         }
@@ -168,27 +185,23 @@ class UrlManagementFlowTests {
 
         // Se intenta desactivar la primera URL con la clave válida de la segunda
         mockMvc
-            .perform(delete("/api/managed-links/${first.first}").header("Authorization", "Bearer ${second.second}"))
+            .perform(delete("/api/link/${first.first}").header("X-Management-Key", second.second))
             .andExpect(status().isForbidden)
         mockMvc.perform(get("/${first.first}")).andExpect(status().isTemporaryRedirect)
     }
 
     @Test
-    fun `a regular link cannot be deactivated with a management key`() {
-        // Se crea el enlace desde la ruta que no entrega una clave de gestión
-        val result =
-            mockMvc
-                .perform(post("/api/link").contentType(APPLICATION_FORM_URLENCODED).param("url", "https://example.com"))
-                .andExpect(status().isCreated)
-                .andReturn()
-        val hash = read<String>(result.response.contentAsString, "$.hash")
-        val (_, otherKey) = createManagedLink()
+    fun `a link created before management keys stays active`() {
+        val (hash, key) = createManagedLink()
+        // Las filas creadas antes de este cambio pueden tener la columna de la clave a null.
+        val oldLink = links.findById(hash).orElseThrow()
+        oldLink.managementKeyHash = null
+        links.saveAndFlush(oldLink)
 
-        // Se comprueba que el intento se rechaza y el enlace sigue funcionando
         mockMvc
-            .perform(delete("/api/managed-links/$hash").header("Authorization", "Bearer $otherKey"))
+            .perform(delete("/api/link/$hash").header("X-Management-Key", key))
             .andExpect(status().isForbidden)
-        mockMvc.perform(get("/$hash")).andExpect(status().isTemporaryRedirect).andExpect(header().string("Location", "https://example.com"))
+        mockMvc.perform(get("/$hash")).andExpect(status().isTemporaryRedirect)
     }
 
     // Se devuelve el hash junto con la clave para que cada prueba use su propio enlace
@@ -196,7 +209,7 @@ class UrlManagementFlowTests {
         val result =
             mockMvc
                 .perform(
-                    post("/api/managed-links")
+                    post("/api/link")
                         .contentType(APPLICATION_FORM_URLENCODED)
                         .param("url", "https://example.com/managed"),
                 ).andExpect(status().isCreated)

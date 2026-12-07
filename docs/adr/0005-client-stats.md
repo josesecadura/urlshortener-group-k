@@ -1,20 +1,22 @@
-# ADR 0005 · Estadísticas por navegador y plataforma
+# ADR 0005: Estadísticas por navegador y plataforma
 
-- **Estado** · Se ha adoptado esta decisión
-- **Fecha** · 21 de noviembre de 2026
-- **Módulo responsable** · `analytics`
+- **Status:** Accepted
+- **Date:** 2026-11-21
+- **Deciders:** Grupo K ([ficha 0005](../features/0005-browser-and-platform-detection.md))
 
-## Qué se necesita
+## Contexto
 
 Se quiere saber cuántos clics recibe un enlace desde cada navegador y sistema operativo. El `User-Agent` también puede incluir la versión, el modelo del dispositivo y otros datos que sobran para hacer ese recuento.
 
-## Cómo se obtiene el cliente
+## Decisión
+
+### Detección del cliente
 
 Se analiza la cabecera en el controlador de redirección con `uap-java`. Se reutilizan sus reglas para reconocer navegadores y sistemas. Se envían las dos familias en el `ClickLoggedEvent` solo si se puede redirigir el enlace. Así se evita guardar la cabecera incluso en la tabla que utiliza Spring Modulith para reenviar eventos pendientes.
 
 Si falta la cabecera se usa `Unknown` para ambas familias. Si se reconoce una sola familia se conserva ese dato y se usa `Unknown` para la otra. Si se recibe un evento antiguo sin estos campos se aplican los mismos valores por defecto.
 
-## Cómo se cuenta
+### Actualización y consulta de los recuentos
 
 Se guarda una fila en `client_count` por cada combinación de enlace, navegador y plataforma. Cuando llega otro clic de la misma pareja se incrementa la fila con el mismo tipo de operación que ya se utiliza para el total de clics. Se comprueba el `eventId` antes de actualizar ambos contadores y se hacen las dos escrituras dentro de la misma transacción. Se mantiene el plazo de conservación de identificadores definido en el [ADR 0002](0002-atomic-upserts.md).
 
@@ -22,12 +24,26 @@ Al crear un enlace se prepara su fila de estadísticas dentro de la transacción
 
 Para consultar las estadísticas se leen el total y las parejas de un enlace en una sola consulta. Se recorre el resultado y se suma cada contador en los dos mapas. Si el total incluye clics previos a la detección, se añade la diferencia a `Unknown` en ambos mapas.
 
-## Otras opciones que se valoraron
+### Puertos y adaptadores
 
-- Con reglas escritas a mano habría que mantener los patrones al aparecer nuevos navegadores
-- Si se agrupara todo el historial en cada consulta, se leerían de nuevo muchos clics de la misma pareja
-- Si se guardaran los contadores en memoria, cada réplica tendría solo una parte del recuento y se perderían los datos al reiniciar
+El controlador de redirección y el controlador de estadísticas son adaptadores primarios. Usan los puertos primarios `RedirectShortUrl`, `GetLinkStats` y `GetClientStats`. El listener de clics usa el puerto primario `UpdateLinkStats`. La aplicación de analítica usa el puerto secundario `LinkStatsStore`, que tiene un adaptador de persistencia JPA.
 
-## Cómo se comprueba
+## Consecuencias
 
-Se comprueban los códigos HTTP, los mapas, los datos antiguos y la ausencia de la cabecera original en `ClientStatsFlowTests`. En `LinkStatsConcurrencyTests` se comprueba qué ocurre con varios clics simultáneos y con varias entregas del mismo evento.
+- Los recuentos de ambas réplicas están en la misma base de datos y se pueden consultar sin recorrer el historial de clics.
+- El procesamiento del clic es asíncrono, así que los recuentos pueden tardar un breve intervalo en reflejar una visita nueva.
+- Se mantiene una fila por combinación de enlace, navegador y plataforma, además de los identificadores de eventos procesados durante el periodo de retención.
+
+## Alternativas consideradas
+
+| Option | Why rejected |
+| --- | --- |
+| Reconocer navegadores con reglas escritas a mano | Habría que mantener los patrones al aparecer nuevas versiones y nuevos navegadores |
+| Agrupar todo el historial en cada consulta | Cada lectura tendría que volver a recorrer los clics del enlace |
+| Guardar los recuentos en memoria | Cada réplica tendría una parte del recuento y los datos se perderían al reiniciar |
+
+## Evidencias (defensa)
+
+- [x] **Code / PR link:** [ClientDetector](../../src/main/kotlin/es/unizar/urlshortener/links/adapters/web/ClientDetector.kt), [LinkStatsListener](../../src/main/kotlin/es/unizar/urlshortener/analytics/adapters/events/LinkStatsListener.kt) y [JpaLinkStatsStore](../../src/main/kotlin/es/unizar/urlshortener/analytics/adapters/persistence/JpaLinkStatsStore.kt).
+- [x] **Test or command:** `.\gradlew.bat check` terminó con `BUILD SUCCESSFUL`. Para repetir las pruebas de esta decisión, ejecutar `./gradlew test --tests '*ClientStatsFlowTests' --tests '*LinkStatsConcurrencyTests'`. Cubren las respuestas HTTP, los recuentos, los clics antiguos, la ausencia de la cabecera original y la reentrega de eventos.
+- [x] **Scale evidence:** Con `docker compose up -d --build --wait` se registró un clic en cada réplica y se leyeron los recuentos por Nginx. El procedimiento y el resultado están en la [ficha 0005](../features/0005-browser-and-platform-detection.md).

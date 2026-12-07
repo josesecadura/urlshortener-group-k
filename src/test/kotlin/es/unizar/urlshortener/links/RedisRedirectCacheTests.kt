@@ -3,7 +3,7 @@ package es.unizar.urlshortener.links
 import com.jayway.jsonpath.JsonPath.read
 import es.unizar.urlshortener.RedisTestContainerConfiguration
 import es.unizar.urlshortener.links.adapters.cache.RedisRedirectCache
-import es.unizar.urlshortener.links.application.CreateManagedShortUrl
+import es.unizar.urlshortener.links.application.CreateShortUrl
 import es.unizar.urlshortener.links.application.DeactivateManagedShortUrl
 import es.unizar.urlshortener.links.application.RedirectCache
 import es.unizar.urlshortener.links.application.RedirectShortUrl
@@ -61,7 +61,7 @@ class RedisRedirectCacheTests {
     lateinit var mockMvc: MockMvc
 
     @Autowired
-    lateinit var createManaged: CreateManagedShortUrl
+    lateinit var createShortUrl: CreateShortUrl
 
     @Autowired
     lateinit var deactivateManaged: DeactivateManagedShortUrl
@@ -166,7 +166,7 @@ class RedisRedirectCacheTests {
         val target = "https://example.com/${UUID.randomUUID()}"
 
         // Creamos una URL gestionable con su clave de administracion
-        val created = createManaged.createManaged(target)
+        val created = createShortUrl.create(target)
         val hash = created.hash
 
         // Registramos el hash para limpiar Redis y PostgreSQL al terminar
@@ -200,7 +200,7 @@ class RedisRedirectCacheTests {
     @Test
     fun `clave de gestion incorrecta no invalida Redis`() {
         val target = "https://example.com/${UUID.randomUUID()}"
-        val created = createManaged.createManaged(target)
+        val created = createShortUrl.create(target)
         val hash = created.hash
 
         hashes.add(hash)
@@ -218,8 +218,8 @@ class RedisRedirectCacheTests {
         // Intentamos desactivar la URL con una clave incorrecta
         mockMvc
             .perform(
-                delete("/api/managed-links/$hash")
-                    .header("Authorization", "Bearer clave-incorrecta"),
+                delete("/api/link/$hash")
+                    .header("X-Management-Key", "clave-incorrecta"),
             ).andExpect(status().isForbidden)
 
         // Comprobamos que la entrada de Redis no se ha eliminado

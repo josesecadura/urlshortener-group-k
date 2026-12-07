@@ -10,6 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED
+import org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.json.JsonCompareMode.STRICT
 import org.springframework.test.web.servlet.MockMvc
@@ -17,6 +18,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.time.Duration
 import java.util.UUID
@@ -42,6 +44,10 @@ class ClientStatsFlowTests {
         val other = createLink()
         // Se repite la primera pareja y se añade otra distinta al mismo enlace
         redirect(hash, CHROME)
+        // Leemos el primer clic antes de añadir los demás para detectar si se pierde o se cuenta dos veces.
+        await().atMost(Duration.ofSeconds(10)).untilAsserted {
+            expectClients(hash, """{"browsers":{"Chrome":1},"platforms":{"Windows":1}}""")
+        }
         redirect(hash, CHROME)
         redirect(hash, FIREFOX)
         redirect(other, FIREFOX)
@@ -77,8 +83,14 @@ class ClientStatsFlowTests {
     @Test
     fun `consultar o redirigir un enlace inexistente no crea datos`() {
         val hash = "missing-${UUID.randomUUID()}"
-        mvc.perform(get("/api/stats/$hash/clients")).andExpect(status().isNotFound)
-        mvc.perform(get("/$hash").header(HttpHeaders.USER_AGENT, CHROME)).andExpect(status().isNotFound)
+        // Además del código comprobamos el cuerpo que recibe el cliente al consultar un hash desconocido.
+        for (path in listOf("/api/stats/$hash/clients", "/api/stats/$hash", "/$hash")) {
+            mvc
+                .perform(get(path).header(HttpHeaders.USER_AGENT, CHROME))
+                .andExpect(status().isNotFound)
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404))
+        }
         // Se comprueba también el registro de eventos para detectar un clic que todavía esté pendiente
         val sql = "select count(*) from event_publication where serialized_event like ?"
         assertEquals(0, db.queryForObject(sql, Int::class.java, "%$hash%"))

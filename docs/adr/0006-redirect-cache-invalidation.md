@@ -53,12 +53,12 @@ La integración con la caducidad está completada: `redirect()` y `resolve()` us
 Arranca el producto con `./gradlew bootJar` y `docker compose up --build`. En otra terminal crea una URL, redirige desde `app1` y desactívala desde `app2`.
 
 ```bash
-enlace=$(curl -fsS -d 'url=https://example.com' http://localhost:8080/api/managed-links)
+enlace=$(curl -fsS -d 'url=https://example.com' http://localhost:8080/api/link)
 hash=$(jq -r .hash <<< "$enlace")
 clave=$(jq -r .managementKey <<< "$enlace")
 docker compose exec -T app1 curl -si "http://localhost:8080/$hash"
 docker compose exec -T redis redis-cli EXISTS "redirect:$hash"
-docker compose exec -T app2 curl -si -X DELETE -H "Authorization: Bearer $clave" "http://localhost:8080/api/managed-links/$hash"
+docker compose exec -T app2 curl -si -X DELETE -H "X-Management-Key: $clave" "http://localhost:8080/api/link/$hash"
 docker compose exec -T redis redis-cli EXISTS "redirect:$hash"
 docker compose exec -T app1 curl -si "http://localhost:8080/$hash"
 docker compose exec -T app2 curl -si "http://localhost:8080/$hash"

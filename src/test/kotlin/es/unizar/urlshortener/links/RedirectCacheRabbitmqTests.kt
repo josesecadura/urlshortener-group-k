@@ -3,7 +3,7 @@ package es.unizar.urlshortener.links
 import es.unizar.urlshortener.PostgresContainer
 import es.unizar.urlshortener.RabbitMqContainer
 import es.unizar.urlshortener.RedisTestContainerConfiguration
-import es.unizar.urlshortener.links.application.CreateManagedShortUrl
+import es.unizar.urlshortener.links.application.CreateShortUrl
 import es.unizar.urlshortener.links.application.DeactivateManagedShortUrl
 import es.unizar.urlshortener.links.application.RedirectCache
 import es.unizar.urlshortener.links.application.ShortUrlStore
@@ -43,7 +43,7 @@ import java.util.concurrent.TimeUnit
 @TestPropertySource(properties = ["urlshortener.redirect-cache.provider=redis"])
 class RedirectCacheRabbitmqTests {
     @Autowired
-    lateinit var createManaged: CreateManagedShortUrl
+    lateinit var createShortUrl: CreateShortUrl
 
     @Autowired
     lateinit var deactivateManaged: DeactivateManagedShortUrl
@@ -155,7 +155,7 @@ class RedirectCacheRabbitmqTests {
         }
     }
 
-    private fun crearEnlace() = createManaged.createManaged("https://example.com/${UUID.randomUUID()}").also { hashes.add(it.hash) }
+    private fun crearEnlace() = createShortUrl.create("https://example.com/${UUID.randomUUID()}").also { hashes.add(it.hash) }
 
     private fun sinConsumidor(block: () -> Unit) {
         val listener = requireNotNull(listeners.getListenerContainer("redirect-cache-invalidation"))

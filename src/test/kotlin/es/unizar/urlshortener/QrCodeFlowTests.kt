@@ -148,7 +148,7 @@ class QrCodeFlowTests {
     fun `pedir el QR de una URL desactivada devuelve 410 sin imagen`() {
         val (hash, key) = createManagedLink()
         mockMvc
-            .perform(delete("/api/managed-links/$hash").header(HttpHeaders.AUTHORIZATION, "Bearer $key"))
+            .perform(delete("/api/link/$hash").header("X-Management-Key", key))
             .andExpect(status().isNoContent)
 
         val result =
@@ -222,7 +222,7 @@ class QrCodeFlowTests {
         val result =
             mockMvc
                 .perform(
-                    post("/api/managed-links")
+                    post("/api/link")
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("url", "https://example.com/managed-qr"),
                 ).andExpect(status().isCreated)

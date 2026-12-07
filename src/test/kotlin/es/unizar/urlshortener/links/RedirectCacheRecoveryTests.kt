@@ -3,7 +3,7 @@ package es.unizar.urlshortener.links
 import es.unizar.urlshortener.PostgresContainer
 import es.unizar.urlshortener.RabbitMqContainer
 import es.unizar.urlshortener.RedisTestContainerConfiguration
-import es.unizar.urlshortener.links.application.CreateManagedShortUrl
+import es.unizar.urlshortener.links.application.CreateShortUrl
 import es.unizar.urlshortener.links.application.ExpiredURL
 import es.unizar.urlshortener.links.application.RedirectCache
 import es.unizar.urlshortener.links.application.ShortUrlStore
@@ -19,7 +19,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
-import org.springframework.http.HttpHeaders.AUTHORIZATION
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.TestPropertySource
@@ -50,7 +49,7 @@ class RedirectCacheRecoveryTests {
     lateinit var mockMvc: MockMvc
 
     @Autowired
-    lateinit var createManaged: CreateManagedShortUrl
+    lateinit var createShortUrl: CreateShortUrl
 
     @Autowired
     lateinit var expiredURL: ExpiredURL
@@ -70,14 +69,14 @@ class RedirectCacheRecoveryTests {
     @Test
     @Timeout(120)
     fun `el planificador recupera la invalidacion cuando vuelve RabbitMQ`() {
-        val link = createManaged.createManaged("https://example.com/recuperacion")
+        val link = createShortUrl.create("https://example.com/recuperacion")
         val hash = link.hash
 
         try {
             val original = store.findByHash(hash).orElseThrow()
             comprobarRecuperacion(original, status().isGone) {
                 mockMvc
-                    .perform(delete("/api/managed-links/$hash").header(AUTHORIZATION, "Bearer ${link.managementKey}"))
+                    .perform(delete("/api/link/$hash").header("X-Management-Key", link.managementKey))
                     .andExpect(status().isNoContent)
                 assertNotNull(store.findByHash(hash).orElseThrow().deactivatedAt)
             }
@@ -90,7 +89,7 @@ class RedirectCacheRecoveryTests {
     @Test
     @Timeout(120)
     fun `el barrido borra la URL y su invalidacion se recupera cuando vuelve RabbitMQ`() {
-        val hash = createManaged.createManaged("https://example.com/recuperacion-borrado").hash
+        val hash = createShortUrl.create("https://example.com/recuperacion-borrado").hash
 
         try {
             val original = store.findByHash(hash).orElseThrow()

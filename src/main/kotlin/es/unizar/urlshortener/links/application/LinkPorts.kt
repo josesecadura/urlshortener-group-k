@@ -65,12 +65,7 @@ fun interface QrCodeEncoder {
 data class CreatedShortUrl(
     val hash: String,
     val target: String,
-)
-
-/** The plaintext management key is returned only at creation time. */
-data class ManagedShortUrlCreated(
-    val hash: String,
-    val target: String,
+    // Esta clave se entrega en el POST. En la fila del enlace solo queda su resumen.
     val managementKey: String,
 )
 
@@ -121,11 +116,6 @@ data class ClientInfo(
     val browser: String = "Unknown",
     val platform: String = "Unknown",
 )
-
-@PrimaryPort
-fun interface CreateManagedShortUrl {
-    fun createManaged(url: String): ManagedShortUrlCreated
-}
 
 @PrimaryPort
 fun interface RedirectShortUrl {
