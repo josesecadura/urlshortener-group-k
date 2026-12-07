@@ -6,13 +6,14 @@
 
 ## Contexto
 
-La ficha 0007 añade una representación PNG de una URL corta cuando el cliente solicita
-`Accept: image/png`. La feature pertenece a `links`, no necesita comunicarse con otros módulos
-y tiene peso 8. Ese peso exige ejecutar el trabajo de generación de forma asíncrona.
+La ficha 0007 añade una representación PNG de una URL corta en
+`GET /api/link/{hash}/qr`. La feature pertenece a `links`, no necesita comunicarse con otros
+módulos y tiene peso 8. Ese peso exige ejecutar el trabajo de generación de forma asíncrona.
 
-La representación no debe cambiar la redirección existente ni contar como un clic. También debe
-respetar la caché de redirecciones y el estado de una URL administrable, para conservar los `404`
-y `410` que ya expone `links`.
+La representación no debe cambiar la redirección existente ni contar como un clic. Debe contener
+la URL corta pública devuelta en `Location` al crear el enlace. También debe respetar la caché de
+redirecciones y el estado de una URL administrable o caducada, para conservar los `404` y `410`
+que ya expone `links`.
 
 ## Decisión
 
@@ -21,22 +22,20 @@ y `410` que ya expone `links`.
 2. El módulo `links` generará la imagen bajo demanda en un caso de uso asíncrono con `@Async` y
    `CompletableFuture`. La imagen no se guardará en PostgreSQL, Redis ni memoria entre
    peticiones.
-3. El adaptador web servirá el PNG solo para `GET /{hash}` con `Accept: image/png` y declarará
-   `image/png` como representación producida. La redirección normal conservará su ruta y su
-   respuesta `307` cuando no se solicite esa representación.
-4. La validación del hash reutilizará una única resolución activa de `links`, incluida la caché de
-   redirecciones. Solo la operación de redirección publicará `ClickLoggedEvent`; pedir un QR no
-   registrará un clic.
+3. El adaptador web servirá el PNG en `GET /api/link/{hash}/qr` y declarará `image/png` como
+   representación producida. Aceptará `image/png`, `image/*`, `*/*` o la ausencia de `Accept`;
+   una representación incompatible devolverá `406 application/problem+json`. `GET /{hash}`
+   queda reservado para la redirección normal con `307`.
+4. Para comprobar que la URL sigue activa, se reutiliza el método de resolución de links, que también utiliza la caché de redirecciones. Solo la operación de redirección publicará ClickLoggedEvent, pedir un QR no registrará un clic ni incrementará las estadísticas.
 
 ## Consecuencias
 
-- La codificación no bloquea el hilo MVC que recibe la petición, cumpliendo el nivel 2 asociado
-  al peso 8.
-- No hay estado nuevo que sincronizar entre las dos réplicas de Compose.
+- La codificación del PNG se ejecuta de forma asíncrona, por lo que no bloquea el hilo que recibe la petición.
+- Como los códigos QR se generan cuando se solicitan y no se almacenan, no es necesario sincronizarlos entre las dos réplicas.
 - Se añade la dependencia especializada ZXing y un adaptador secundario de codificación, por lo
   que deben mantenerse los estereotipos hexagonales y `ModularityTests` en verde.
-- Las pruebas HTTP deberán comprobar los cinco criterios de la ficha y, adicionalmente, que un
-  QR no publica un evento de clic.
+- Las pruebas HTTP comprueban la negociación de contenido, los `404`, `406` y `410`, la URL
+  pública codificada y que un QR no publica un evento de clic.
 
 ## Alternativas consideradas
 
@@ -53,5 +52,6 @@ y `410` que ya expone `links`.
 - [x] Código: `links.application.QrCodeService`, `links.adapters.qr.ZxingQrCodeEncoder` y
   `links.adapters.web.LinkController`; ficha [`0007`](../features/0007-qr-code-generator.md).
 - [x] Pruebas: `QrCodeFlowTests`, `QrCodeServiceTests`, `ModularityTests` y `./gradlew check`.
-- [x] Demostración: `./gradlew bootJar --rerun-tasks`, `docker compose up --build` y
-  `GET /1001` con `Accept: image/png` a través de Nginx devolvió un PNG `200` de 256 × 256.
+- [x] Demostración: tras `./gradlew bootJar` y `docker compose up --build`, Nginx devolvió PNG
+  `200` de 256 × 256 para el endpoint QR con los `Accept` admitidos. El PNG decodificó la misma
+  URL pública de `Location`; `app1` y `app2` generaron esa misma URL corta.
