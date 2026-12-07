@@ -40,8 +40,6 @@ Una vez procesados los eventos, se consultaron las estadísticas desde ambas ins
 | Unknown | 0 | 0 | 10 | 10 |
 | **Total** | **20** | **10** | **10** | **40** |
 
-Ambas instancias consultaron los mismos recuentos guardados en PostgreSQL.
-
 ### Comprobación con Docker Compose
 
 Con Docker Compose, se registró un clic con Chrome en Windows en `app1` y otro con Firefox en Linux en `app2`. Ambas redirecciones devolvieron `307`. Tras esperar a que se procesaran los eventos, `GET /api/stats/{hash}/clients` a través de Nginx devolvió `200` con un clic para cada navegador y cada sistema operativo.
@@ -53,7 +51,7 @@ Para repetir la comprobación, generar el JAR con `./gradlew bootJar` y arrancar
 | Quality | Assessed | How to test |
 | --- | --- | --- |
 | **Correctness** | 5 | `ClientStatsFlowTests` cubre redirecciones, contadores, navegadores desconocidos y hashes inexistentes. `LinkStatsConcurrencyTests` comprueba la reentrega de eventos y la actualización concurrente |
-| **Scalability** | 3.5 | Registrar un clic en cada réplica y consultar el mismo enlace por Nginx hasta obtener un clic por navegador y sistema operativo. La comprobación anterior con 40 redirecciones se recoge arriba |
+| **Scalability** | 3.5 | Registrar un clic en cada réplica y consultar el mismo enlace por Nginx hasta obtener un clic por navegador y sistema operativo.|
 | **Engineering** | 1.5 | `.\gradlew.bat check` terminó con `BUILD SUCCESSFUL` en Windows. El comando ejecuta las comprobaciones de estilo, análisis estático, pruebas, arquitectura y cobertura. Véase el ADR 0005 |
 
 **Indicative total:** 10 / 10
