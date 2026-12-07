@@ -38,7 +38,7 @@ También se debe mantener la compatibilidad con la caducidad de URLs (0009) y la
 
 5. **Evento entre módulos.** Se define `ShortUrlDeactivatedEvent(hash, deactivatedAt)` en el paquete público `es.unizar.urlshortener.links`.
 
-   Cuando se desactiva una URL, `links` publica el evento y `analytics` lo recibe mediante `@EventListener`. `LinkStatsService` actualiza la fecha de desactivación en la misma transacción de la baja y mantiene el contrato público de `GET /api/stats/{hash}`.
+   Cuando se desactiva una URL, `links` publica el evento y `analytics` lo recibe mediante `@ApplicationModuleListener`. Tras confirmarse la baja, `LinkStatsService` actualiza la fecha de desactivación de forma asíncrona y en una transacción propia. Se mantiene el contrato público de `GET /api/stats/{hash}`.
 
    Se comprueba que el procesamiento sea idempotente y que la fecha se conserve aunque los eventos de creación, clic y desactivación lleguen en distinto orden.
 
@@ -51,19 +51,19 @@ También se debe mantener la compatibilidad con la caducidad de URLs (0009) y la
 ## Consecuencias
 
 - **Positivas:** Todos los enlaces se crean por el mismo endpoint. Las claves de gestión se guardan mediante su hash, las bajas repetidas no generan eventos duplicados y las dos réplicas comparten el estado en PostgreSQL.
-- **Limitaciones:** Los clientes que necesiten dar de baja un enlace deben guardar la clave recibida al crearlo. La escritura de la fecha en `analytics` forma parte de la transacción de baja, por lo que un fallo en esa escritura puede revertir la operación.
+- **Limitaciones:** Los clientes que necesiten dar de baja un enlace deben guardar la clave recibida al crearlo. `analytics` actualiza la fecha de forma asíncrona en una transacción propia, por lo que puede tardar un breve intervalo en reflejar la baja.
 - **Integración:** La baja invalida la caché compartida de la 0006. La creación sigue admitiendo la fecha de caducidad de la 0009.
 
 ## Alternativas consideradas
 
 | Option | Why rejected |
 | --- | --- |
-| Crear un endpoint separado en `/api/managed-links` | Duplicaría la creación de enlaces. La ficha revisada establece que todos los enlaces creados mediante `POST /api/link` reciben su propia clave |
+| Crear un endpoint separado en `/api/managed-links` | Duplicaría la creación de enlaces. POST /api/link ya entrega una clave de gestión para cada enlace nuevo |
 | Guardar las claves de gestión en texto plano | Permitiría recuperar las claves si se accede a la base de datos. Se almacena únicamente su hash SHA-256 |
 | Eliminar físicamente la URL | Se perdería el estado de desactivación y la URL podría devolver `404` en lugar de `410` |
 | Comprobar el estado y actualizarlo en operaciones separadas | Dos peticiones concurrentes podrían desactivar la misma URL y publicar eventos duplicados |
 | Acceder directamente a las clases internas de `analytics` desde `links` | Rompería la separación de módulos y la arquitectura hexagonal |
-| Enviar la baja de `links` a `analytics` a través de un broker externo | La actualización de la fecha se hace dentro de la misma transacción de PostgreSQL. El broker se usa para la invalidación de la caché según el ADR 0006 |
+| Enviar la baja de `links` a `analytics` a través de un broker externo | Spring Modulith entrega el evento entre los dos módulos dentro de la aplicación. El broker se usa para la invalidación de la caché según el ADR 0006 |
 
 ## Evidencias (defensa)
 

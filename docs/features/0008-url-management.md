@@ -8,7 +8,7 @@ Se permite al creador de una URL corta desactivarla mediante una clave de gesti�
 
 **Traps**: guardar la clave de gestión sin cifrar o sin aplicar un hash supone un riesgo de seguridad; si la desactivación no se propaga a las réplicas que utilizan caché, podrían seguir devolviendo `307`; las peticiones de desactivación concurrentes deben evitar que se publiquen eventos duplicados.
 
-**Technology hints**: `@Transactional` para gestionar las operaciones; `SecureRandom` y SHA-256 para generar y almacenar de forma segura las claves; Spring Data JPA y PostgreSQL para guardar el estado; `@EventListener` para procesar `ShortUrlDeactivatedEvent` en `analytics` durante la transacción de baja.
+**Technology hints**: `@Transactional` para gestionar las operaciones; `SecureRandom` y SHA-256 para generar y almacenar de forma segura las claves; Spring Data JPA y PostgreSQL para guardar el estado; `@ApplicationModuleListener` para procesar `ShortUrlDeactivatedEvent` en `analytics` de forma asíncrona después de confirmar la baja.
 
 ---
 
@@ -49,13 +49,13 @@ Para repetir la prueba, generar el JAR con `./gradlew bootJar` y arrancar con `d
 
 **Indicative total:** 10 / 10
 
-Este total es la autoevaluación de las comprobaciones anteriores. La baja publica un evento nuevo entre módulos. Su consumidor es síncrono y usa `@EventListener`. El requisito de escalado de nivel 3 descrito en el README indica `@ApplicationModuleListener`.
+La baja publica un evento nuevo entre módulos. Su consumidor es síncrono y usa `@EventListener`. El requisito de escalado de nivel 3 descrito en el README indica `@ApplicationModuleListener`.
 
 ## Declaración de uso de IA
 
 - **Tools / skills:** ChatGPT
 - **Used for:** Se utilizó como apoyo con el consumidor de bajas, las pruebas y la revisión de la documentación.
-- **Human-reviewed:** Se revisó el código y se ejecutaron las pruebas automáticas y la comprobación manual con Docker Compose en Windows.
+- **Human-reviewed:** Se revisó el código y se ejecutaron las pruebas automáticas y la comprobación manual con Docker Compose.
 
 ## Course guidance (instructor)
 

@@ -21,7 +21,7 @@ class LinkStatsListener(
 
     // Se recibe la fecha que se guardó en links al desactivar la URL
     // Se prepara la fila antes de devolver el enlace para que ya se pueda consultar con cero clics
-    @EventListener
+    @ApplicationModuleListener
     fun onDeactivated(event: ShortUrlDeactivatedEvent) {
         updateLinkStats.onDeactivated(event)
     }
