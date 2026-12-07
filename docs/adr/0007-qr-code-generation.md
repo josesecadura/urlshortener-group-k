@@ -1,8 +1,8 @@
 # ADR 0007: Generación asíncrona de códigos QR
 
-- **Estado:** Aceptado
-- **Fecha:** 2026-11-26
-- **Responsables:** Grupo k / ficha [`0007`](../features/0007-qr-code-generator.md)
+- **Status:** Accepted
+- **Date:** 2026-11-26
+- **Deciders:** Grupo k / ficha [`0007`](../features/0007-qr-code-generator.md)
 
 ## Contexto
 

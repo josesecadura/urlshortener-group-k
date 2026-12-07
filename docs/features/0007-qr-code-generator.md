@@ -1,16 +1,16 @@
 # Feature: QR Code Generation
 
-## Decision
+## Decisión
 
 **Owner module**: `links` | **Event-coupled**: N
 
-Generates a 256 × 256 PNG QR code on demand at `GET /api/link/{hash}/qr`. It encodes the public
-short URL returned in `Location` when the link is created.
+Genera bajo demanda un código QR PNG de 256 × 256 en `GET /api/link/{hash}/qr`. Codifica la URL
+corta pública devuelta en `Location` al crear el enlace.
 
-**Traps**: generating the image synchronously; changing `GET /{hash}`, which must remain the
-normal redirect; and treating a QR request as a click.
+**Traps**: generar la imagen de forma síncrona; cambiar `GET /{hash}`, que debe seguir siendo la
+redirección normal; y tratar una petición QR como un clic.
 
-**Technology hints**: ZXing (core + javase); `@RequestMapping(produces = "image/png")`; `@Async`.
+**Technology hints**: ZXing (`core` y `javase`); `@GetMapping(produces = "image/png")`; `@Async`.
 
 ---
 
@@ -18,32 +18,30 @@ normal redirect; and treating a QR request as a click.
 
 - **Event-coupled:** N
 
-## Later (after the 2 October agreement)
-
 - **ADR:** [0007 · Generación asíncrona de códigos QR](../adr/0007-qr-code-generation.md)
 
-### Criterios de aceptación corregidos por el profesor
+## Criterios de aceptación
 
-#### Success
+### Éxito
 
-- [x] `GET /api/link/{hash}/qr` with `Accept: image/png` returns **200** and `Content-Type: image/png`
-- [x] `GET /api/link/{hash}/qr` with `Accept: image/*` returns **200** and `Content-Type: image/png`
-- [x] `GET /api/link/{hash}/qr` with `Accept: */*` returns **200** and `Content-Type: image/png`
-- [x] `GET /api/link/{hash}/qr` with no `Accept` returns **200** and `Content-Type: image/png`
-- [x] The image decodes to the absolute short URL in the `Location` header of `POST /api/link`, not the target
-- [x] That short URL resolves to **307** with `Location` = target
+- [x] `GET /api/link/{hash}/qr` con `Accept: image/png` devuelve **200** y `Content-Type: image/png`.
+- [x] `GET /api/link/{hash}/qr` con `Accept: image/*` devuelve **200** y `Content-Type: image/png`.
+- [x] `GET /api/link/{hash}/qr` con `Accept: */*` devuelve **200** y `Content-Type: image/png`.
+- [x] `GET /api/link/{hash}/qr` sin `Accept` devuelve **200** y `Content-Type: image/png`.
+- [x] La imagen se decodifica como la URL corta absoluta de la cabecera `Location` de `POST /api/link`, no como el destino.
+- [x] Esa URL corta resuelve con **307** y `Location` = destino.
 
-#### Rejection
+### Rechazo
 
-- [x] An unknown hash returns **404** Problem Detail and no image
-- [x] An `Accept` the endpoint cannot produce returns **406** Problem Detail
-- [x] An expired or deactivated hash returns **410** Problem Detail and no image
+- [x] Un hash desconocido devuelve **404** Problem Detail y ninguna imagen.
+- [x] Un `Accept` que el endpoint no puede producir devuelve **406** Problem Detail.
+- [x] Un hash caducado o desactivado devuelve **410** Problem Detail y ninguna imagen.
 
-#### Both replicas
+### Ambas réplicas
 
-- [x] A QR request that the load balancer sends to either replica returns a PNG of the same short URL
+- [x] Una petición QR que el balanceador envía a cualquiera de las réplicas devuelve un PNG de la misma URL corta.
 
-### Scale evidence
+## Evidencias de escalabilidad
 
 La generación se ejecuta con `@Async` y devuelve un `CompletableFuture`, por lo que el hilo MVC
 no codifica la imagen. `QrCodeFlowTests` comprueba que la solicitud PNG inicia procesamiento
@@ -57,7 +55,7 @@ esa URL pública y `Accept: text/html` devolvió `406 application/problem+json`.
 generaron PNG de la misma URL corta. La solicitud QR no añadió navegadores ni plataformas a las
 estadísticas.
 
-### Qualities
+## Calidades
 
 | Quality | Assessed | How to test |
 | --- | --- | --- |
@@ -67,7 +65,7 @@ estadísticas.
 
 **Indicative total:** 10 / 10
 
-### AI disclosure
+## Declaración de uso de IA
 
 - **Tools / skills:** OpenAI Codex y ChatGPT.
 - **Used for:** Análisis de requisitos, propuesta e implementación de la generación QR, diseño de pruebas y revisión de código y documentación.
