@@ -18,6 +18,7 @@ import org.springframework.http.MediaType
 import org.springframework.test.context.event.ApplicationEvents
 import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -62,6 +63,30 @@ class QrCodeFlowTests {
         val bitmap = BinaryBitmap(HybridBinarizer(BufferedImageLuminanceSource(image)))
         assertEquals(link.location, MultiFormatReader().decode(bitmap).text)
         assertEquals(0, events.stream(ClickLoggedEvent::class.java).filter { it.hash == link.hash }.count())
+    }
+
+    @Test
+    fun `el QR contiene la URL publica devuelta al crear el enlace`() {
+        val link = createLink(forwarded = true)
+        assertEquals("http://localhost:8080/${link.hash}", link.location)
+
+        val request = get("/api/link/${link.hash}/qr")
+        addForwardedHeaders(request)
+        val initial =
+            mockMvc
+                .perform(request)
+                .andExpect(request().asyncStarted())
+                .andReturn()
+
+        val result =
+            mockMvc
+                .perform(asyncDispatch(initial))
+                .andExpect(status().isOk)
+                .andReturn()
+
+        val image = ImageIO.read(ByteArrayInputStream(result.response.contentAsByteArray))
+        val bitmap = BinaryBitmap(HybridBinarizer(BufferedImageLuminanceSource(image)))
+        assertEquals(link.location, MultiFormatReader().decode(bitmap).text)
     }
 
     @Test
@@ -162,13 +187,19 @@ class QrCodeFlowTests {
             .andExpect(jsonPath("$.status").value(406))
     }
 
-    private fun createLink(expirationTime: Instant? = null): CreatedLink {
+    private fun createLink(
+        expirationTime: Instant? = null,
+        forwarded: Boolean = false,
+    ): CreatedLink {
         val request =
             post("/api/link")
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .param("url", "https://example.com/qr")
         if (expirationTime != null) {
             request.param("expirationTime", expirationTime.toString())
+        }
+        if (forwarded) {
+            addForwardedHeaders(request)
         }
         val result =
             mockMvc
@@ -192,6 +223,12 @@ class QrCodeFlowTests {
                 .andReturn()
         return read<String>(result.response.contentAsString, "$.hash") to
             read<String>(result.response.contentAsString, "$.managementKey")
+    }
+
+    private fun addForwardedHeaders(request: MockHttpServletRequestBuilder) {
+        request.header(HttpHeaders.HOST, "localhost:8080")
+        request.header("X-Forwarded-Host", "localhost:8080")
+        request.header("X-Forwarded-Proto", "http")
     }
 
     private data class CreatedLink(
