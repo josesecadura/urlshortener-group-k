@@ -49,5 +49,5 @@ interface JpaShortUrlRepository : JpaRepository<ShortUrlEntity, String> {
     @Query("UPDATE ShortUrlEntity s set s.expired=1 where s.hash = :hash")
     fun markExpired(
         @Param("hash") hash: String,
-    ):Int
+    ): Int
 }

@@ -7,8 +7,8 @@ import es.unizar.urlshortener.clicks.ClickLoggedEvent
 import es.unizar.urlshortener.links.application.CreateShortUrl
 import es.unizar.urlshortener.links.application.ExpiredURL
 import org.awaitility.Awaitility
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertNotNull
 import org.junit.jupiter.api.assertNull
@@ -52,52 +52,63 @@ class ExpirationUrlTests {
 
     @Autowired
     lateinit var getLinkStats: GetLinkStats
+
     @Autowired
     lateinit var updateLinkStats: UpdateLinkStats
 
     @LocalServerPort
     private var port: Int = 0
 
-    @Test
-    fun `crear con fecha antigua, actual o no parseable devuelve error y no almacena hash`() {
-        // creo url con fecha de expiracion hace 1 año
-        val url = "https://example.com/${UUID.randomUUID()}"
-
+    fun crearUrl(
+        url: String,
+        dateExpiration: String,
+    ): String {
         val create =
             mockMvc
                 .perform(
                     post("/api/link")
                         .contentType(APPLICATION_FORM_URLENCODED)
                         .param("url", url)
-                        .param("expirationTime", Instant.now().minus(365, ChronoUnit.DAYS).toString()),
+                        .param("expirationTime", dateExpiration),
+                ).andExpect(status().isCreated)
+                .andReturn()
+        val hash = read<String>(create.response.contentAsString, "$.hash")
+
+        return hash
+    }
+
+    fun crearUrlBadRequest(
+        url: String,
+        dateExpiration: String,
+    ) {
+        val create =
+            mockMvc
+                .perform(
+                    post("/api/link")
+                        .contentType(APPLICATION_FORM_URLENCODED)
+                        .param("url", url)
+                        .param("expirationTime", dateExpiration),
                 ).andExpect(status().isBadRequest)
                 .andExpect(jsonPath("$.hash").doesNotExist())
+                .andReturn()
+    }
+
+    @Test
+    fun `crear con fecha antigua, actual o no parseable devuelve error y no almacena hash`() {
+        // creo url con fecha de expiracion hace 1 año
+        val url = "https://example.com/${UUID.randomUUID()}"
+        crearUrlBadRequest(url, Instant.now().minus(365, ChronoUnit.DAYS).toString())
 
         val url2 = "https://example.com/${UUID.randomUUID()}"
 
         // creo con fecha de expiracion actual
-        val create2 =
-            mockMvc
-                .perform(
-                    post("/api/link")
-                        .contentType(APPLICATION_FORM_URLENCODED)
-                        .param("url", url2)
-                        .param("expirationTime", Instant.now().toString()),
-                ).andExpect(status().isBadRequest)
-                .andExpect(jsonPath("$.hash").doesNotExist())
+        crearUrlBadRequest(url2, Instant.now().toString())
 
         val url3 = "https://example.com/${UUID.randomUUID()}"
 
         // creo con fecha de expiracion no parseable
-        val create3 =
-            mockMvc
-                .perform(
-                    post("/api/link")
-                        .contentType(APPLICATION_FORM_URLENCODED)
-                        .param("url", url3)
-                        .param("expirationTime", "2026-12-31 13:00"),
-                ).andExpect(status().isBadRequest)
-                .andExpect(jsonPath("$.hash").doesNotExist())
+        crearUrlBadRequest(url3, "2026-12-31 13:00")
+
         // como no devuelve hash, no se ha podido almacenar en la BD. No hay ningun hash sobre el que hacer redireccion
         // se hace sobre el target
         assertEquals(0, rowsForTarget(url))
@@ -148,11 +159,10 @@ class ExpirationUrlTests {
 
         val hash = read<String>(create.response.contentAsString, "$.hash")
 
-
-        //simulo que ha habido redireccion para actualizar analythics
-        val event = ClickLoggedEvent(hash=hash ,eventId = UUID.randomUUID())
+        // simulo que ha habido redireccion para actualizar analythics
+        val event = ClickLoggedEvent(hash = hash, eventId = UUID.randomUUID())
         updateLinkStats.onClick(event)
-        val estadisticas=getLinkStats.findByHash(hash)
+        val estadisticas = getLinkStats.findByHash(hash)
         assertEquals(1, estadisticas?.totalClicks)
 
         Thread.sleep(10 * 1000) // se para la ejecucion 10 segundos para esperar a que caduque
@@ -163,9 +173,9 @@ class ExpirationUrlTests {
             .andExpect(status().isGone)
             .andExpect(header().doesNotExist("Location"))
 
-        //ya se ha marcado como caducada la url, no tiene que haber incrementado en analythics
-        val estadisticas2=getLinkStats.findByHash(hash)
-        //no se incrementa el contador de analythics, tampoco se borra todavia. Se borrara cuando se ejecute la tarea del scheduler
+        // ya se ha marcado como caducada la url, no tiene que haber incrementado en analythics
+        val estadisticas2 = getLinkStats.findByHash(hash)
+        // no se incrementa el contador de analythics, tampoco se borra todavia. Se borrara cuando se ejecute la tarea del scheduler
         assertEquals(1, estadisticas2?.totalClicks)
 
         // se ejecuta la tarea del scheduler
@@ -173,7 +183,7 @@ class ExpirationUrlTests {
         // compruebo que se ha eliminado de la BD al haber caducado
         assertEquals(0, rowsFor(hash))
 
-        //la fila se ha borrado, ahora get tendra que devolver 404
+        // la fila se ha borrado, ahora get tendra que devolver 404
         mockMvc
             .perform(get("/$hash"))
             .andExpect(status().isNotFound)
@@ -224,16 +234,7 @@ class ExpirationUrlTests {
         // creo 1 url que caducan en 10 segundos, espero 10 segundos, compruebo si modulo analythics lo ha procesado.
         // Y si al eliminar tambien lo procesa y borra
         val url = "https://example.com/${UUID.randomUUID()}"
-        val create =
-            mockMvc
-                .perform(
-                    post("/api/link")
-                        .contentType(APPLICATION_FORM_URLENCODED)
-                        .param("url", url)
-                        .param("expirationTime", Instant.now().plus(10, ChronoUnit.SECONDS).toString()),
-                ).andExpect(status().isCreated)
-                .andReturn()
-        val hash = read<String>(create.response.contentAsString, "$.hash")
+        var hash = crearUrl(url, Instant.now().plus(10, ChronoUnit.SECONDS).toString())
 
         val redirect =
             mockMvc
@@ -251,7 +252,7 @@ class ExpirationUrlTests {
 
         // se comprueba que existe la url en la BD y que al ejecutar la tarea de scheduler se borra
         assertEquals(1, rowsFor(hash))
-        assertTrue (expiredURL.deleteExpiredURL(Instant.now())>=1)
+        assertTrue(expiredURL.deleteExpiredURL(Instant.now()) >= 1)
 
         Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted {
             assertEquals(0, rowsFor(hash))
@@ -273,7 +274,7 @@ class ExpirationUrlTests {
                 .perform(
                     post("/api/link")
                         .contentType(APPLICATION_FORM_URLENCODED)
-                        .param("url", url)
+                        .param("url", url),
                 ).andExpect(status().isCreated)
                 .andExpect(header().exists("Location"))
                 .andExpect(jsonPath("$.url").exists())
@@ -297,7 +298,7 @@ class ExpirationUrlTests {
         // se comprueba que devuelve 201, location y json con url y hash en la respuesta (tipo de dato shortUrlResponse)
         val url = "https://example.com/${UUID.randomUUID()}"
         // fechas creadas con Instant son del tipo ISO-8601, y es una fecha futura
-        val expirationdateISO8601=Instant.now().plus(1, ChronoUnit.HOURS)
+        val expirationdateISO8601 = Instant.now().plus(1, ChronoUnit.HOURS)
         val create =
             mockMvc
                 .perform(
@@ -324,47 +325,35 @@ class ExpirationUrlTests {
     @Test
     fun `get a las 2 replicas, los 2 devuelven 410`() {
         val url = "https://example.com/${UUID.randomUUID()}"
-        val create =
-            mockMvc
-                .perform(
-                    post("/api/link")
-                        .contentType(APPLICATION_FORM_URLENCODED)
-                        .param("url", url)
-                        .param("expirationTime", Instant.now().plus(5, ChronoUnit.SECONDS).toString()),
-                ).andExpect(status().isCreated)
-                .andReturn()
-        val hash = read<String>(create.response.contentAsString, "$.hash")
+        val hash = crearUrl(url, Instant.now().plus(5, ChronoUnit.SECONDS).toString())
+
         val clienthttp = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build()
-        Thread.sleep(5 * 1000)  // espero a que caduque
+        Thread.sleep(5 * 1000) // espero a que caduque
         val empezar = CountDownLatch(1)
 
         val pool = Executors.newFixedThreadPool(2)
 
-        val tasks = List(2) {
-            pool.submit {
-                // en cada thread voy a lanzar una peticion de redireccion a una url expirada. Al lanzarse las 2 a la vez, cada
-                empezar.await()
-                val response =
-            clienthttp.send(
-                HttpRequest.newBuilder(URI("http://127.0.0.1:$port/$hash")).GET().build(),
-                HttpResponse.BodyHandlers.discarding(),
-            )
-            assertEquals(410, response.statusCode())
-
-
+        val tasks =
+            List(2) {
+                pool.submit {
+                    // en cada thread voy a lanzar una peticion de redireccion a una url expirada. Al lanzarse las 2 a la vez, cada
+                    empezar.await()
+                    val response =
+                        clienthttp.send(
+                            HttpRequest.newBuilder(URI("http://127.0.0.1:$port/$hash")).GET().build(),
+                            HttpResponse.BodyHandlers.discarding(),
+                        )
+                    assertEquals(410, response.statusCode())
+                }
             }
-        }
         empezar.countDown() // para salir del await
-        tasks.forEach { it.get() }  //espera a que las 2 terminen
+        tasks.forEach { it.get() } // espera a que las 2 terminen
         pool.shutdown()
     }
-
-
 
     private fun rowsFor(hash: String): Int =
         jdbc.queryForObject("select count(*) from short_url where hash = ?", Int::class.java, hash) ?: 0
 
     private fun rowsForTarget(hash: String): Int =
         jdbc.queryForObject("select count(*) from short_url where target = ?", Int::class.java, hash) ?: 0
-
 }

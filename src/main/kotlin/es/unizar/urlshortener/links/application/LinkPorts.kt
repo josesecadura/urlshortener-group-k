@@ -29,7 +29,7 @@ interface ShortUrlStore {
 
     fun getExpiredURLPeriodic(now: Instant): List<String>
 
-    fun markExpired(hash:String):Int
+    fun markExpired(hash: String): Int
 }
 
 @SecondaryPort

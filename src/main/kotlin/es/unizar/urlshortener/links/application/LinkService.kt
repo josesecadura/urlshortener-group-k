@@ -99,6 +99,29 @@ class LinkService(
         return redirection
     }
 
+    fun comprobacionExpirado(
+        expirationTime: Instant?,
+        expired: Int?,
+        hash: String,
+    ): Boolean {
+        var throwUrlExpiredException = false
+        if (expired != null && expired == 1) {
+            // la url ya se ha marcado como expirada, aun no se ha realizado la tarea del scheduler
+            throwUrlExpiredException = true
+            // throw UrlExpiredException(hash)
+        }
+        if (expirationTime != null && Instant.now().isAfter(expirationTime)) {
+            // si la url ha caducado, se marca como caducada
+            store.markExpired(hash)
+
+            // la URL ya no existe: avisa para invalidar la cache
+            events.publishEvent(ShortUrlUpdatedEvent(hash = hash))
+            throwUrlExpiredException = true
+            // throw UrlExpiredException(hash)
+        }
+        return throwUrlExpiredException
+    }
+
     @Transactional(noRollbackFor = [UrlExpiredException::class])
     override fun resolve(hash: String): Redirection {
         // 1) caché; 2) si falla, BD y se guarda en caché para la próxima
@@ -121,17 +144,8 @@ class LinkService(
         if (shortUrl.deactivatedAt != null) {
             throw UrlDeactivatedException(hash)
         }
-        val expirationTime = shortUrl.expirationTime
-        if(shortUrl.expired==1) {
-            //la url ya se ha marcado como expirada, aun no se ha realizado la tarea del scheduler
-            throw UrlExpiredException(hash)
-        }
-        if (expirationTime != null && Instant.now().isAfter(expirationTime)) {
-            // si la url ha caducado, se marca como caducada
-            store.markExpired(hash)
 
-            // la URL ya no existe: avisa para invalidar la cache
-            events.publishEvent(ShortUrlUpdatedEvent(hash = hash))
+        if (comprobacionExpirado(shortUrl.expirationTime, shortUrl.expired, hash)) {
             throw UrlExpiredException(hash)
         }
         return Redirection(target = shortUrl.target)

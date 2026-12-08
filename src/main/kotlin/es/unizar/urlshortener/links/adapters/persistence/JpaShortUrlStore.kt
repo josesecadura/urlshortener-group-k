@@ -28,6 +28,5 @@ class JpaShortUrlStore(
 
     override fun getExpiredURLPeriodic(now: Instant): List<String> = repository.getExpiredURL(now)
 
-    override fun markExpired(hash:String) =repository.markExpired(hash)
-
+    override fun markExpired(hash: String) = repository.markExpired(hash)
 }
