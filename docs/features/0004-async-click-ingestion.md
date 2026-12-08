@@ -22,12 +22,20 @@ Forwards `ClickLoggedEvent` to an external broker (`--profile broker`). The type
 
 ### Acceptance criteria
 
-- [x] GET /$hash con hash siendo el correspondiente a una url valida responde 307 Temporary Redirect y
+- [x] GET /$hash con hash siendo el correspondiente a una url valida responde 307 Temporary Redirect
 - [x] GET /$hash publica en broker mensaje ClickLoggedIngestionEvent para que de forma asincrona se registre el evento e incremente el contador de clicks en el exchange clicks.ingest, con el hash y el eventId del click.
 - [x] El consumidor es idempotente, por cada click (lleva asociado ID), solo se registra en BD 1 vez, aunque el evento llegue mas veces.
 - [x] GET /$hash con hash siendo el correspondiente a una url valida, cuando el broker esta caido, responde 307 Temporary Redirect
 - [x] Con el broker caido, el click no se pierde, se almacena en Outbox transaccional, quedando como publicacion pendiente. El scheduler realiza periodicamente reintentos de entrega de estos mensajes
 - [x] GET /$hash con hash siendo el correspondiente a una url no existente, responde 404 Not Found y no publica ningun mensaje
+
+- [x] Without the broker profile, `GET /{hash}` returns **307** and `GET /api/stats/{hash}` still reports `totalClicks`
+- [x] An unknown hash returns **404** `ProblemDetails` and does not increase a count
+- [x] `GET /{hash}` returns **307** with `Location` = target without waiting for `totalClicks` to increase
+- [x] `GET /{hash}` returns **307** with `Location` = target while the broker is down
+- [x] After the broker is back, `GET /api/stats/{hash}` shows `totalClicks` 1 for that redirect, with no manual replay
+- [x] The same `eventId` leaves `totalClicks` at 1, including when the redirect and the stats read hit different replicas
+- [x] One redirect increases `totalClicks` by 1. Delivering the same `eventId` twice leaves the count unchanged
 
 ### Scale evidence
 
