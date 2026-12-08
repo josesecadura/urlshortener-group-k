@@ -44,4 +44,10 @@ interface JpaShortUrlRepository : JpaRepository<ShortUrlEntity, String> {
     fun getExpiredURL(
         @Param("now") now: Instant,
     ): List<String> // devuelve el numero de filas borradas
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE ShortUrlEntity s set s.expired=1 where s.hash = :hash")
+    fun markExpired(
+        @Param("hash") hash: String,
+    ):Int
 }

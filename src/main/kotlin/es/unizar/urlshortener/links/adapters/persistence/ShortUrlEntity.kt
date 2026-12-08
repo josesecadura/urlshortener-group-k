@@ -17,6 +17,7 @@ class ShortUrlEntity(
     // Guardamos el hash de la clave y la fecha de desactivacion, sin borrar la URL
     var managementKeyHash: String? = null,
     var deactivatedAt: Instant? = null,
+    var expired:Int?=0   // 1=expirada, 0=valida
 )
 
 fun ShortUrl.toEntity() =

@@ -9,4 +9,5 @@ data class ShortUrl(
     var expirationTime: Instant? = null,
     val managementKeyHash: String? = null,
     val deactivatedAt: Instant? = null,
+    var expired:Int?=0   // 1=expirada, 0=valida
 )

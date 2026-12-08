@@ -122,10 +122,14 @@ class LinkService(
             throw UrlDeactivatedException(hash)
         }
         val expirationTime = shortUrl.expirationTime
+        if(shortUrl.expired==1) {
+            //la url ya se ha marcado como expirada, aun no se ha realizado la tarea del scheduler
+            throw UrlExpiredException(hash)
+        }
         if (expirationTime != null && Instant.now().isAfter(expirationTime)) {
-            // url caducada, se elimina de BD. Publico evento para avisar de que lo he borrado
-            events.publishEvent(UrlExpirationEvent(hash = hash, expirationTime = expirationTime))
-            store.delete(hash)
+            // si la url ha caducado, se marca como caducada
+            store.markExpired(hash)
+
             // la URL ya no existe: avisa para invalidar la cache
             events.publishEvent(ShortUrlUpdatedEvent(hash = hash))
             throw UrlExpiredException(hash)

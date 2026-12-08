@@ -30,6 +30,15 @@ Users optionally set an expiration date/time at creation. Accesses after expiry 
 - [x] GET /api/stats/$hash con hash siendo el correspondiente a una url valida (no caducada) devuelve 200 OK con LinkStatsResponse(hash, totalClicks)
 - [x] GET /api/stats/$hash con hash siendo el correspondiente a una url inexistente devuelve 404 Not Found
 
+- [x] `POST /api/link` with `url` and no `expiresAt` returns **201**, `Location`, and JSON `url` + `hash`, and `GET /{hash}` keeps returning **307**
+- [x] `POST /api/link` with a future ISO-8601 `expiresAt` returns **201** and JSON `url` + `hash`
+- [x] Before `expiresAt`, `GET /{hash}` returns **307** with `Location` = target
+- [x] A past, current, or unparseable `expiresAt` returns **400** Problem Detail and stores no hash
+- [x] While the row remains, at or after `expiresAt`, `GET /{hash}` returns **410** Problem Detail, publishes no click, and leaves `totalClicks` unchanged
+- [x] After that row is deleted, `GET /{hash}` returns **404** `ProblemDetails`
+- [x] The **410** is decided from the stored timestamp, so a `GET /{hash}` that the load balancer sends to the other replica is also **410** before any sweep runs
+
+
 ### Scale evidence
 
 Fill this section with the evidence of the scalability of the feature.
@@ -40,7 +49,7 @@ Fill **Assessed** with the grade you claim; **How to test** must falsify that nu
 
 | Quality | Assessed | How to test |
 | --- | --- | --- |
-| **Correctness** | 5 | Todos los tests propuestos se ejecutan correctamente, y cubren los criterios de aceptacion propuestos. Se establece correctamente fecha de caducidad, que se comprueba al intentar acceder a un documento (no permitiendo acceder y borrando la url si esta caducada), no se permite crear url con fecha de caducidad negativa, y se utiliza el scheduler para eliminar periodicamente url caducadas |
+| **Correctness** | 5 | Todos los tests propuestos se ejecutan correctamente, y cubren los criterios de aceptacion propuestos. Se establece correctamente fecha de caducidad, que se comprueba al intentar acceder a un documento (no permitiendo acceder y marcando la url si esta caducada), no se permite crear url con fecha de caducidad negativa, y se utiliza el scheduler para eliminar periodicamente url caducadas |
 | **Scalability** | 0 | No probado |
 | **Engineering** | 1.5 | Se utiliza ./gradlew check para ejecutar los tests propuestos y todos se ejecutan correctamente. Modularity tests superados |
 

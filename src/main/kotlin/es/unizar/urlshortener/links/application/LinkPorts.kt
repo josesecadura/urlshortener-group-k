@@ -28,6 +28,8 @@ interface ShortUrlStore {
     fun deleteExpiredURLPeriodic(now: Instant): Int
 
     fun getExpiredURLPeriodic(now: Instant): List<String>
+
+    fun markExpired(hash:String):Int
 }
 
 @SecondaryPort
