@@ -21,7 +21,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
 
-@SpringBootTest
+// para que este test tenga su propia BD, asi no hay conflicto al ejecutar ./gradlew check
+@SpringBootTest(properties = ["spring.datasource.url = jdbc:hsqldb:mem:redirectcachetests"])
 class RedirectCacheTests {
     @Autowired
     lateinit var createShortUrl: CreateShortUrl
