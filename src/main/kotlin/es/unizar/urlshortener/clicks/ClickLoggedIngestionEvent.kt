@@ -12,5 +12,5 @@ data class ClickLoggedIngestionEvent(
     val platform: String = "Unknown",
 )
 
-fun ClickLoggedIngestionEvent.toClickLoggedEvent()=
-    ClickLoggedEvent(hash=hash, occurredAt = occurredAt, eventId=eventId, browser=browser, platform=platform)
+fun ClickLoggedIngestionEvent.toClickLoggedEvent() =
+    ClickLoggedEvent(hash = hash, occurredAt = occurredAt, eventId = eventId, browser = browser, platform = platform)

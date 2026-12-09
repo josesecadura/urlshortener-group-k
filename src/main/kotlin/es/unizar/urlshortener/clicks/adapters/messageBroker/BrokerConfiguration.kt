@@ -23,6 +23,7 @@ class BrokerConfiguration {
     fun queue(): Queue {
         return Queue(colaName, true) // durable=true para que si se se reinicia, se mantenga la cola
     }
+
     @Bean
     fun queue2Analythics(): Queue {
         return Queue(colaName2Analithics, true) // durable=true para que si se se reinicia, se mantenga la cola
@@ -46,6 +47,7 @@ class BrokerConfiguration {
 
         return BindingBuilder.bind(queue).to(exchange).with("#")
     }
+
     @Bean
     fun binding2(
         queue2Analythics: Queue,

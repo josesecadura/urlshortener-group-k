@@ -44,6 +44,6 @@ No es necesario almacenar urls expiradas en la bd para siempre, ya que no se va 
 
 ## Evidence (defence)
 
-- [ ] **Code / PR link:** [LinkService](..\..\src\main\kotlin\es\unizar\urlshortener\links\application\LinkService.kt) [ScheduledTasks](..\..\src\main\kotlin\es\unizar\urlshortener\links\scheduling\ScheduledTasks.kt)
-- [ ] **Test or command:**  `./gradlew test` se ejecuto correctamente y termino con Build Successful. El test `ExpirationUrlTests` cubre las pruebas realizadas relacionadas con la expiracion de url
-- [ ]**Scale evidence:**  Se ejecuto load k6 para geenrar multiples creaciones y redirecciones de url y se ejecutaron todas correctamente sin fallos. Ademas se ha creado el test `ExpirationTimeTestConcurrency` que añade fecha de expiracion a url creadas concurrentemente
+- [x] **Code / PR link:** [LinkService](..\..\src\main\kotlin\es\unizar\urlshortener\links\application\LinkService.kt) [ScheduledTasks](..\..\src\main\kotlin\es\unizar\urlshortener\links\scheduling\ScheduledTasks.kt)
+- [x] **Test or command:**  `./gradlew test` se ejecuto correctamente y termino con Build Successful. El test `ExpirationUrlTests` cubre las pruebas realizadas relacionadas con la expiracion de url
+- [x]**Scale evidence:**  Se ejecuto load k6 para geenrar multiples creaciones y redirecciones de url y se ejecutaron todas correctamente sin fallos. Ademas se ha creado el test `ExpirationTimeTestConcurrency` que añade fecha de expiracion a url creadas concurrentemente

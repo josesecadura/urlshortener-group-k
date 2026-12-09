@@ -14,11 +14,11 @@ Users optionally set an expiration date/time at creation. Accesses after expiry 
 
 - **Weight:** 13
 
-- **Event-coupled:** N
+- **Event-coupled:** Y (modulo analythics reacciona a evento generado por expiracion de url)
 
 ## Later (after the 2 October agreement)
 
-- **ADR:** docs/adr/0009-async -click-ingestion.md
+- **ADR:** docs/adr/0008-url-expiration-management.md
 
 ### Criterios de aceptacion
 

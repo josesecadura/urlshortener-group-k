@@ -1,7 +1,6 @@
 package es.unizar.urlshortener.analytics.adapters.events
 
 import es.unizar.urlshortener.analytics.application.UpdateLinkStats
-import es.unizar.urlshortener.clicks.ClickLoggedEvent
 import es.unizar.urlshortener.links.ShortUrlCreatedEvent
 import es.unizar.urlshortener.links.ShortUrlDeactivatedEvent
 import es.unizar.urlshortener.links.UrlExpirationEvent

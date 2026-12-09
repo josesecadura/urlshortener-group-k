@@ -18,7 +18,7 @@ Forwards `ClickLoggedEvent` to an external broker (`--profile broker`). The type
 
 ## Later (after the 2 October agreement)
 
-- **ADR:** none | docs/adr/NNNN-….md *(by when a choice locks a module, the broker, or a library)*
+- **ADR:** docs/adr/0009-async-click-ingestion.md
 
 ### Criterios de aceptacion
 
