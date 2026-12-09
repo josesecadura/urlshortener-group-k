@@ -1,14 +1,14 @@
 # Feature: Redirect Cache with Cross-Replica Invalidation
 
-## Decision
+## Decisión
 
-**Owner module**: `links` | **Event-coupled**: Y
+**Owner module**: `links` | **Event-coupled**: Y (la invalidación se propaga con `ShortUrlUpdatedEvent`)
 
-Caches hash → target in a shared store. When a URL is deactivated or deleted, a `ShortUrlUpdatedEvent` triggers cache invalidation across all replicas.
+Guarda en una caché compartida la correspondencia hash → destino. Cuando una URL se desactiva o se elimina, un `ShortUrlUpdatedEvent` invalida la caché en todas las réplicas.
 
-**Traps**: an in-process `@Cacheable` is not shared across replicas — clients get stale targets from the non-invalidating replica; TTL-only eviction doesn’t satisfy the Level 4 bar.
+**Traps**: una caché `@Cacheable` en proceso no se comparte entre réplicas: los clientes podrían recibir destinos obsoletos desde la réplica que no la invalidó. La expiración solo por TTL tampoco satisface el nivel 4.
 
-**Technology hints**: Redis EXPIRE + pub/sub invalidation; Spring Cache with `RedisCacheManager`; event-driven invalidation subscriber.
+**Technology hints**: Redis con TTL, bloqueo pesimista al rellenar la caché, `@TransactionalEventListener(AFTER_COMMIT)`, eventos de Spring Modulith y RabbitMQ.
 
 ---
 
@@ -16,41 +16,49 @@ Caches hash → target in a shared store. When a URL is deactivated or deleted, 
 
 - **Event-coupled:** Y
 
-## Later (after the 2 October agreement)
+- **ADR:** [0006-redirect-cache-invalidation](../adr/0006-redirect-cache-invalidation.md)
 
-- **ADR:** none | docs/adr/NNNN-….md *(by when a choice locks a module, the broker, or a library)*
+## Criterios de aceptación
 
-### Criterios de aceptación
+### Éxito
 
-- [ ] **Caché en Redis con TTL:** Al crear una URL acortada y realizar una redirección, se almacena en Redis la asociación `hash → URL original` con un tiempo de expiración (TTL). La redirección devuelve el código HTTP `307` y la cabecera `Location` correcta.
+- [X] `GET /{hash}` para un hash desconocido devuelve **404** `ProblemDetail`, y ese `404` no se almacena en caché.
+- [X] Si después se crea ese hash, el primer `GET /{hash}` devuelve **307** con `Location` = destino.
+- [X] `GET /{hash}` para un hash activo devuelve **307** con `Location` = destino.
+- [X] Un `GET /{hash}` posterior para ese hash activo devuelve **307** con el `Location` almacenado en caché.
 
-- [ ] **Invalidación entre réplicas:** Cuando una URL almacenada en caché se desactiva o elimina, su entrada se invalida en todas las réplicas (`app1` y `app2`). Las solicitudes posteriores dejan de devolver `307` y responden con `410 Gone` si está desactivada o `404 Not Found` si ha sido eliminada.
+### Rechazo
 
-- [ ] **URL inexistente:** Si se solicita la redirección de un hash inexistente, la aplicación devuelve `404 Not Found` y no almacena ninguna entrada para ese hash en Redis.
+- [X] Después de la acción que detiene la redirección, `GET /{hash}` devuelve **410** Problem Detail sin esperar a que venza el TTL de la entrada de caché.
+- [X] Mientras el enlace está detenido, `GET /{hash}` devuelve **410** Problem Detail.
+- [X] Después de eliminar el enlace, `GET /{hash}` devuelve **404** Problem Detail.
 
-- [ ] **Desactivación no autorizada:** Si se intenta desactivar una URL sin autorización, la operación es rechazada y la entrada de caché permanece válida. La URL continúa redirigiendo correctamente con `307`.
+### Ambas réplicas
 
-- [ ] **Recuperación ante fallos del broker:** Si el broker de mensajería deja de estar disponible durante una desactivación o eliminación, el evento de invalidación queda pendiente sin perderse. Cuando el broker vuelve a funcionar, el evento se procesa y la caché queda invalidada correctamente.
+- [X] El **307** activo y el **410** detenido mantienen la misma respuesta cuando el balanceador envía `GET /{hash}` a cualquier réplica. Una caída del broker no retrasa la detención de una redirección (no queda un **307** obsoleto).
 
-### Scale evidence
 
-Fill this section with the evidence of the scalability of the feature.
+## Evidencias de escalabilidad
 
-### Qualities
+- **Redis compartido.** Las 2 réplicas comparten la misma caché Redis. En Compose, `app1` llenó la caché y la desactivación en `app2` dejó ambos GET en `410`. En la prueba de borrado físico, el barrido eliminó la clave antes de que venciera su TTL y las dos réplicas devolvieron `404`. [RedisRedirectCacheTests.kt](../../src/test/kotlin/es/unizar/urlshortener/links/RedisRedirectCacheTests.kt)
+- **Concurrencia.** El test controla el orden de las peticiones con PostgreSQL y Redis reales. La desactivación espera mientras una redirección rellena Redis. Al terminar, la clave queda borrada y el GET devuelve `410`. [RedirectCacheConcurrencyPostgresTests.kt](../../src/test/kotlin/es/unizar/urlshortener/links/RedirectCacheConcurrencyPostgresTests.kt)
+- **Nivel 4.** `ShortUrlUpdatedEvent` sale de `links`, se consume en `cacheinvalidation` y viaja por RabbitMQ hacia una cola compartida. Los tests comprueban el envío tras el commit, el rollback, los mensajes sin ruta, el borrado en Redis y el reenvío automático tras la caída del broker. [RedirectCacheRabbitmqTests.kt](../../src/test/kotlin/es/unizar/urlshortener/links/RedirectCacheRabbitmqTests.kt) · [RedirectCacheRecoveryTests.kt](../../src/test/kotlin/es/unizar/urlshortener/links/RedirectCacheRecoveryTests.kt)
+- **Carga del producto.** `docker compose --profile load run --rm k6` ejecutó 1.404 comprobaciones de creación y redirección con 5 usuarios virtuales durante 30 segundos. Hubo 0 fallos, 46,48 peticiones/s y un p95 de 13,46 ms. [load.k6.js](../../scripts/load.k6.js)
 
-Fill **Assessed** with the grade you claim; **How to test** must falsify that number if it failed.
+## Calidades
+
+`./gradlew check --rerun-tasks` pasó en local con 55 tests, 0 fallos y 0 omitidos. La CI de esta versión está pendiente. Las puntuaciones de Correctness y Engineering son propuestas para cuando se valide la entrega.
 
 | Quality | Assessed | How to test |
 | --- | --- | --- |
-| **Correctness** | 0 \| 5 | Acceptance tests for this feature |
-| **Scalability** | 0–3.5 | Scale evidence above. Not `ModularityTests`. |
-| **Engineering** | 0 \| 0.75 \| 1.5 | Hard gates: AI disclosure + `./gradlew check`. Then ADR + `ModularityTests`: both → **1.5**, one → **0.75**. |
+| **Correctness** | 5/5 propuestos | Ejecutar los tests vinculados a los cinco criterios y verificar su resultado en la CI de entrega. |
+| **Scalability** | 3,5/3,5 | Reproducir las evidencias de nivel 4 con dos réplicas, Redis compartido, RabbitMQ y recuperación automática. Ejecutar k6 y comprobar que no falla ninguna creación ni redirección. |
+| **Engineering** | 1,5/1,5 propuestos | Revisar la declaración de IA y el ADR. Ejecutar `./gradlew check --rerun-tasks` y `ModularityTests`, y comprobar la CI de entrega. |
 
-**Indicative total:** _ / 10
+**Indicative total:** 10 / 10 condicionado a la validación de la CI de entrega.
 
-### AI disclosure
+## Declaración de uso de IA
 
-- **Tools / skills:** …
-- **Used for:** …
-- **Human-reviewed:** …
-- Or: **No AI assistance** was used for this feature.
+- **Tools / skills:** Codex y ChatGPT.
+- **Used for:** Análisis del código y los requisitos, implementación, diseño y ejecución de pruebas, y revisión de la documentación.
+- **Human-reviewed:** He revisado los cambios propuestos, comprobado que cumplieran los requisitos de la feature y discutido las soluciones cuando encontraba algún problema.

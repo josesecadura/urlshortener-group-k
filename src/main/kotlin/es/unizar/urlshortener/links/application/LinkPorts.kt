@@ -5,6 +5,7 @@ import org.jmolecules.architecture.hexagonal.PrimaryPort
 import org.jmolecules.architecture.hexagonal.SecondaryPort
 import java.time.Instant
 import java.util.Optional
+import java.util.concurrent.CompletableFuture
 
 @SecondaryPort
 interface ShortUrlStore {
@@ -12,11 +13,40 @@ interface ShortUrlStore {
 
     fun findByHash(hash: String): Optional<ShortUrl>
 
+    // Buscar URL bloqueando su fila para poder guardarla en cache
+    fun findByHashForCacheFill(hash: String): Optional<ShortUrl>
+
+    // Devuelve 1 si se desactiva la URL y 0 si ya estaba desactivada.
+    fun deactivate(
+        hash: String,
+        managementKeyHash: String,
+        deactivatedAt: Instant,
+    ): Int
+
     fun delete(hash: String)
 
     fun deleteExpiredURLPeriodic(now: Instant): Int
 
     fun getExpiredURLPeriodic(now: Instant): List<String>
+
+    fun markExpired(hash: String): Int
+}
+
+@SecondaryPort
+interface RedirectCache {
+    // Busca url corta en cache usando el hash
+    fun get(hash: String): ShortUrl?
+
+    // Guarda url corta en cache usando el hash
+    fun put(shortUrl: ShortUrl)
+
+    // Elimina url corta de cache usando el hash
+    fun evict(hash: String)
+}
+
+@PrimaryPort
+fun interface InvalidateRedirectCache {
+    fun invalidate(hash: String)
 }
 
 @SecondaryPort
@@ -29,9 +59,16 @@ fun interface ShortCodeSource {
     fun next(): String
 }
 
+@SecondaryPort
+fun interface QrCodeEncoder {
+    fun encode(content: String): ByteArray
+}
+
 data class CreatedShortUrl(
     val hash: String,
     val target: String,
+    // Esta clave se entrega en el POST. En la fila del enlace solo queda su resumen.
+    val managementKey: String,
 )
 
 data class Redirection(
@@ -50,6 +87,20 @@ class UrlExpiredException(
     hash: String,
 ) : RuntimeException("[$hash] has expired")
 
+class InvalidManagementKeyException : RuntimeException("Invalid management key")
+
+class UrlDeactivatedException(
+    hash: String,
+) : RuntimeException("[$hash] has been deactivated")
+
+@PrimaryPort
+fun interface DeactivateManagedShortUrl {
+    fun deactivate(
+        hash: String,
+        managementKey: String,
+    )
+}
+
 @PrimaryPort
 fun interface CreateShortUrl {
     fun create(
@@ -62,9 +113,31 @@ fun interface CreateShortUrl {
     fun create(url: String) = create(url, null)
 }
 
+// Se pasan solo las dos familias que se necesitan para contar los clics
+data class ClientInfo(
+    val browser: String = "Unknown",
+    val platform: String = "Unknown",
+)
+
 @PrimaryPort
 fun interface RedirectShortUrl {
-    fun redirect(hash: String): Redirection
+    fun redirect(
+        hash: String,
+        client: ClientInfo,
+    ): Redirection
+
+    // Se permite redirigir también desde llamadas que no tienen cabeceras HTTP
+    fun redirect(hash: String): Redirection = redirect(hash, ClientInfo())
+}
+
+@PrimaryPort
+fun interface ResolveShortUrl {
+    fun resolve(hash: String): Redirection
+}
+
+@PrimaryPort
+fun interface GenerateQrCode {
+    fun generate(shortUrl: String): CompletableFuture<ByteArray>
 }
 
 @PrimaryPort

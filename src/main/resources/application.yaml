@@ -1,3 +1,6 @@
+server:
+  forward-headers-strategy: framework
+
 spring:
   application:
     name: urlshortener
@@ -15,11 +18,15 @@ spring:
       jdbc:
         schema-initialization:
           enabled: true
+      republish-outstanding-events-on-restart: true #reenvia eventos que no se han tratado, lo reenvia al reiniciar la aplicacion
 
 urlshortener:
   analytics:
     processed-click-retention: 7d
     processed-click-prune-cron: "0 0 3 * * *"
+  redirect-cache:
+    provider: memory
+    ttl: 5m
 
 management:
   endpoint:
@@ -50,18 +57,24 @@ spring:
         jdbc:
           time_zone: UTC
 
+urlshortener:
+  redirect-cache:
+    provider: redis
+
 ---
-# Externalize events via broker stub
-# Activate: --spring.profiles.active=docker,broker
-# Requires: docker compose --profile broker up
 spring:
   config:
     activate:
       on-profile: broker
-  # TODO: add spring-boot-starter-amqp and configure:
-  # rabbitmq:
-  #   host: rabbit
-  #   port: 5672
-  #   username: guest
-  #   password: guest
-  # See: https://docs.spring.io/spring-modulith/reference/events.html#externalization
+  rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+
+urlshortener:
+  redirect-cache:
+    broker:
+      exchange: links.cache-invalidation
+      queue: links.cache-invalidation.queue
+      routing-key: cache.invalidate

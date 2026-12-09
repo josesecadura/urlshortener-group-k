@@ -14,9 +14,19 @@ class JpaShortUrlStore(
 
     override fun findByHash(hash: String): Optional<ShortUrl> = repository.findById(hash).map { it.toDomain() }
 
+    override fun findByHashForCacheFill(hash: String): Optional<ShortUrl> = repository.findByHashForCacheFill(hash).map { it.toDomain() }
+
+    override fun deactivate(
+        hash: String,
+        managementKeyHash: String,
+        deactivatedAt: Instant,
+    ): Int = repository.deactivate(hash, managementKeyHash, deactivatedAt)
+
     override fun delete(hash: String) = repository.deleteById(hash)
 
     override fun deleteExpiredURLPeriodic(now: Instant) = repository.deleteExpiredURL(now)
 
     override fun getExpiredURLPeriodic(now: Instant): List<String> = repository.getExpiredURL(now)
+
+    override fun markExpired(hash: String) = repository.markExpired(hash)
 }
