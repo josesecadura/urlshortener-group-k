@@ -1,153 +1,157 @@
-# urlshortener (IW 2627 seed)
+# URL Shortener
 
-**This** repo is the URL Shortener product seed for 2627 group projects.
+Acortador de URLs desarrollado para la asignatura de Ingeniería Web de la Universidad de Zaragoza.
 
-## Product (minimum expected)
+El proyecto está implementado como un monolito modular con Spring Boot, Spring Modulith y arquitectura hexagonal. El producto completo se despliega mediante Docker Compose, con dos réplicas de la aplicación detrás de Nginx.
 
-The graded deliverable includes the Boot jar and the Compose stack with PostgreSQL, Redis, RabbitMQ, two app replicas and Nginx.
+La infraestructura incluye PostgreSQL como base de datos, Redis para la caché compartida de redirecciones y RabbitMQ para los flujos de mensajería asíncrona.
 
-Day-to-day coding uses `./gradlew bootRun` (in-memory HSQLDB). For demos and grading, start the full stack with the following commands.
+## Requisitos
+
+- Java 25.
+- Docker y Docker Compose para ejecutar el producto completo, los tests con Testcontainers y la prueba de carga mediante Compose.
+- k6, únicamente si se desea ejecutar la prueba de carga desde el equipo anfitrión.
+
+## Arranque local
+
+Para desarrollo se utiliza HSQLDB en memoria, sin necesidad de arrancar la infraestructura Docker:
+
+```bash
+./gradlew bootRun
+```
+
+La API queda accesible en `http://localhost:8080`.
+
+El proyecto no incluye una interfaz web ni una página de inicio. Al abrir `http://localhost:8080/` en el navegador se muestra la respuesta de error porque esa ruta no corresponde a ningún endpoint. El servicio se utiliza mediante las peticiones HTTP descritas más adelante.
+
+## Producto completo con Docker Compose
+
+El producto evaluable incluye PostgreSQL, Redis, RabbitMQ, dos réplicas de la aplicación y Nginx como punto de entrada.
+
+Para construir y arrancar la aplicación:
 
 ```bash
 ./gradlew bootJar
 docker compose up --build
 ```
 
-Nginx serves the app at `http://localhost:8080`. Both replicas use the `docker,broker` Spring profiles by default. Set `SPRING_PROFILES_ACTIVE` before starting Compose to override them.
+Nginx expone la API en `http://localhost:8080` y distribuye las peticiones entre las dos réplicas, que utilizan por defecto los perfiles Spring `docker,broker`.
 
-Run the load test with `docker compose --profile load run --rm k6` or run `scripts/load.k6.js` from the host.
-
-## Provided vs grown
-
-**Provided (seed, weight 0):** 
-
-- Modulith application modules: `links`, `clicks`, `analytics`.
-- Seed feature cards (implemented):
-  - [`0001-create-short-url`](docs/features/0001-create-short-url.md) — `POST /api/link`
-  - [`0002-redirect-and-click-log`](docs/features/0002-redirect-and-click-log.md) — `GET /{hash}` + permanent click log
-  - [`0003-link-stats`](docs/features/0003-link-stats.md) — `GET /api/stats/{hash}`
-- Per-module hexagon with **jMolecules** stereotypes and ArchUnit guards.
-- Compose product stack.
-- ADRs under `docs/adr/`.
-- `AGENTS.md`.
-
-**Grown (students):**
-
-- New feature cards from [`0004-…`](docs/features/README.md). Weights **5 · 8 · 13 · 21** (ExpectedLevel 1–4). **Σ = 84**. **≥ 4** grown features (one per member). **≥ 2** event-coupled. Seed cards weigh 0 and are ignored in those counts.
-- **Event-coupled Y** means the feature publishes or consumes a domain event. Reaching Level 3 (weight **13**) or Level 4 (weight **21**) needs a **new** event type. Reusing `ShortUrlCreatedEvent` or `ClickLoggedEvent` does not reach those levels. A card may still say **N**; that delivery scores as Level 2.
-- Code in owner modules (`links` / `clicks` / `analytics` or a new module) — keep hexagon + `ApplicationModules.verify()` green.
-- Weight **21** (Level 4) needs an external broker. The Compose stack starts RabbitMQ and enables the application adapters by default.
-- ADRs under [`docs/adr/`](docs/adr/README.md) when a choice locks a module, the broker, or a library ([`0000-TEMPLATE.md`](docs/adr/0000-TEMPLATE.md); seed [`0001`](docs/adr/0001-modulith-and-hexagon.md)).
-- Technologies beyond baseline HTTP, in distinct grown features: Call-Return, Event-Based, and Data Flow. Modulith events and the broker count toward architecture, not this slice. Web UI is not graded.
-- Defence packet: filled feature cards, ADR log, and a live Compose demo (create, redirect, stats).
-- Personal names, ownership, and the integration owner are in **`TEAM.md`** (see `TEAM.md.example`). That file is git-ignored and must not be committed, but must be included in the zip.
-
-## Local dev (no Docker)
+Para ejecutar los servicios en segundo plano:
 
 ```bash
-./gradlew bootRun         # HSQLDB in-memory
-./gradlew test            # Modulith verify + hexagonal ArchUnit + flow test
-./gradlew check           # All gates: ktlint + detekt + test + JaCoCo (60%)
-./gradlew ktlintFormat    # Auto-fix style issues
+docker compose up --build -d
 ```
 
-## Quality gates (CI enforced)
+Para detener los servicios:
 
-| Gate | Tool | Threshold |
+```bash
+docker compose down
+```
+
+## Endpoints principales
+
+| Método | Ruta | Descripción |
 | --- | --- | --- |
-| Code style | ktlint | Zero violations |
-| Static analysis | detekt | Zero issues (see `config/detekt.yml`) |
-| Coverage | JaCoCo | ≥60% line coverage (whole project). Per-module HTML: `build/reports/jacoco/<module>/html/index.html` for `links`, `clicks`, `analytics` |
-| Architecture | Modulith + jMolecules | `verify()` + `ensureHexagonal(SEMI_STRICT)` |
+| `POST` | `/api/link` | Crea una URL corta. Recibe `url` como formulario y admite `expirationTime` opcional. |
+| `GET` | `/{hash}` | Redirige temporalmente a la URL original mediante HTTP `307`. |
+| `GET` | `/api/link/{hash}/qr` | Genera un código QR PNG con la URL corta pública. |
+| `DELETE` | `/api/link/{hash}` | Desactiva una URL mediante la cabecera `X-Management-Key`. |
+| `GET` | `/api/stats/{hash}` | Consulta las estadísticas de clics de una URL. |
+| `GET` | `/api/stats/{hash}/clients` | Consulta estadísticas agregadas por navegador y plataforma. |
 
-## Architecture
+### Ejemplo de creación
 
-Modulith modules are the **bounded contexts**. Inside each module, use a small hexagon:
+```bash
+curl -i -X POST http://localhost:8080/api/link \
+  --data-urlencode 'url=https://example.com'
+```
 
-| Layer | Role |
+La respuesta incluye la URL corta pública, su identificador (`hash`) y la clave de gestión correspondiente. La clave se entrega una única vez y debe conservarse para poder desactivar posteriormente el enlace.
+
+### Ejemplo de redirección
+
+Sustituye `{hash}` por el identificador obtenido al crear el enlace:
+
+```bash
+curl -i http://localhost:8080/{hash}
+```
+
+Una URL activa devuelve HTTP `307`, con la dirección original en la cabecera `Location`.
+
+### Ejemplo de generación del QR
+
+```bash
+curl -o qr.png http://localhost:8080/api/link/{hash}/qr
+```
+
+El archivo generado contiene un código QR que codifica la URL corta pública.
+
+## Tests y calidad
+
+El proyecto incorpora pruebas unitarias, de integración y de concurrencia, incluidas pruebas con Testcontainers para los componentes que requieren servicios reales.
+
+```bash
+./gradlew test
+./gradlew check
+./gradlew ktlintFormat
+```
+
+`./gradlew check` ejecuta:
+
+- ktlint para el formato y estilo del código Kotlin.
+- detekt para el análisis estático.
+- JUnit y Testcontainers para las pruebas automatizadas.
+- Spring Modulith y jMolecules para verificar los límites modulares y la arquitectura hexagonal.
+- JaCoCo para comprobar una cobertura mínima del 60 %.
+
+Los informes de cobertura de JaCoCo se generan en `build/reports/jacoco/`.
+
+## Prueba de carga
+
+La prueba de carga está implementada en `scripts/load.k6.js` y verifica, entre otras operaciones, la creación de URLs cortas mediante HTTP `201` y las redirecciones mediante HTTP `307`.
+
+Primero se debe arrancar el producto completo. Después, en otra terminal, se ejecuta k6 dentro de la red de Compose:
+
+```bash
+docker compose --profile load run --rm k6
+```
+
+También puede ejecutarse desde el equipo anfitrión si k6 está instalado:
+
+```bash
+BASE_URL=http://localhost:8080 k6 run scripts/load.k6.js
+```
+
+Para modificar el número de usuarios virtuales y la duración de la prueba en Compose:
+
+```bash
+docker compose --profile load run --rm -e VUS=10 -e DURATION=1m k6
+```
+
+## Arquitectura
+
+La aplicación sigue una arquitectura de monolito modular con Spring Modulith, organizada principalmente en tres módulos:
+
+| Módulo | Responsabilidad |
 | --- | --- |
-| base package | Public API (events other modules may import) |
-| `domain` (where present) | Framework-free model (`@Application`). Only `links` has one |
-| `application` | Use cases + `@PrimaryPort` / `@SecondaryPort` |
-| `adapters.*` | `@PrimaryAdapter` / `@SecondaryAdapter` (web, JPA, events, tech) |
+| `links` | Creación, redirección, gestión y generación de códigos QR de las URLs cortas. |
+| `clicks` | Registro de los clics sobre las URLs. |
+| `analytics` | Consulta y agregación de estadísticas de uso. |
 
-`ApplicationModules.verify()` enforces closed-module rules and jMolecules hexagon (`ensureHexagonal(SEMI_STRICT)`). Do not reach into another module’s internals.
+Cada módulo aplica arquitectura hexagonal mediante puertos y adaptadores, utilizando las anotaciones de jMolecules. La comunicación entre módulos utiliza eventos de dominio cuando corresponde, y `ModularityTests` verifica los límites arquitectónicos.
 
-### Decisions (required for grown work)
+## Infraestructura
 
-Decide explicitly; do not inherit the seed silently when you change structure or stack.
+- PostgreSQL: persistencia de URLs, clics, estadísticas y publicaciones de eventos.
+- Redis: caché compartida de redirecciones, con invalidación entre réplicas.
+- RabbitMQ: mensajería asíncrona para los flujos que requieren un broker externo.
+- Nginx: balanceo de carga entre las dos réplicas de la aplicación.
+- Docker Compose: despliegue integrado de la infraestructura y los servicios.
 
-| Decision | Seed default | If you change it |
-| --- | --- | --- |
-| Module boundaries | `links` / `clicks` / `analytics` | New ADR + keep `verify()` green |
-| Hexagon enforcement | jMolecules stereotypes + `ensureHexagonal(SEMI_STRICT)` in `ModularityTests` | ADR (e.g. drop jMolecules, or move to `STRICT`) |
-| Cross-module API | Events in module base packages | ADR (named interfaces / allowedDependencies) |
-| Async across replicas | In-process only | ADR for Level-4 broker path |
+## Documentación
 
-Defence packet: list ADRs + the command/test that proves each decision.
+- [`docs/features/`](docs/features/README.md): funcionalidades implementadas, criterios de aceptación, evidencias de escalabilidad, calidades y declaración de uso de IA.
+- [`docs/adr/`](docs/adr/README.md): decisiones arquitectónicas, alternativas consideradas y evidencias de implementación.
 
-## Events
-
-- `links.ShortUrlCreatedEvent` (published by `links`) → `analytics` creates zeroed `LinkStats`
-- `clicks.ClickLoggedEvent` (type in `clicks`; published by `links` on redirect) → `clicks` appends a log row; `analytics` increments `LinkStats`
-
-With RabbitMQ enabled, click ingestion (0004) and redirect cache invalidation (0006) send events through the broker.
-
-```mermaid
-flowchart LR
-  subgraph links [links module]
-    LC[LinkController] --> LS[LinkService]
-    LS -->|publish| SUC((ShortUrlCreatedEvent))
-  end
-  subgraph clicks [clicks module]
-    CL((ClickLoggedEvent)) --> CR[ClickRecorder]
-  end
-  subgraph analytics [analytics module]
-    SUC --> LSL[LinkStatsListener]
-    CL --> LSL
-  end
-  LS -->|publish| CL
-```
-
-## First 30 minutes
-
-```bash
-# 1. Clone your private repo (fork / copy from this seed)
-git clone https://github.com/UNIZAR-30246-WebEngineering/<your-repo>.git
-cd <your-repo>
-
-# 2. Check the build passes (ktlint + detekt + test + JaCoCo)
-./gradlew check          # all quality gates must be green before you start
-
-# 3. Run locally (HSQLDB in-memory)
-./gradlew bootRun        # → http://localhost:8080
-
-# 4. Try the three seed endpoints (create takes form or multipart `url`, not JSON)
-http POST localhost:8080/api/link url=https://example.com
-http GET  localhost:8080/<hash>    --follow
-http GET  localhost:8080/api/stats/<hash>
-
-# 5. Stop bootRun (same port), then bring up the product stack
-./gradlew bootJar
-docker compose up --build   # Full stack via Nginx at http://localhost:8080
-```
-
-Once the stack is up and you can create, redirect, and fetch stats, you are ready to fill your agreement.
-
-## Project Agreement (October 2)
-
-Full rules: [Group Project](https://moodle.unizar.es/add/course/section.php?id=1702745). Catalogue: [Feature Catalogue](https://moodle.unizar.es/add/mod/resource/view.php?id=12167300). Keep the repository **private**.
-
-| Weight | ExpectedLevel | Required approach |
-| --- | --- | --- |
-| **5** | 1 | Synchronous Spring MVC |
-| **8** | 2 | Async threads, coroutines, or `@Async` |
-| **13** | 3 | In-process Modulith events (`@ApplicationModuleListener`). A **new** event type is required to reach this level; the card may still say N |
-| **21** | 4 | External broker. A **new** event type is required to reach this level |
-
-1. **Feature cards**: copy [`docs/features/0000-TEMPLATE.md`](docs/features/0000-TEMPLATE.md) → `0004-….md`. Paste the catalogue entry into `## Decision` and choose a weight. Leave `## Later` empty. No personal names.
-2. **Cover sheet**: fill [`AGREEMENT.md`](AGREEMENT.md) — grown feature rows (owner module, weight, event-coupled) and budget totals (Σ = 84, grown ≥ 4, event-coupled ≥ 2). No personal names.
-3. **TEAM.md**: copy `TEAM.md.example` → `TEAM.md`. Personal names, UNIZAR emails, git identity, owned features, and the integration owner. Do not commit it.
-4. **Submit**: upload a zip of the working directory via Moodle by **2 October** (the zip includes `TEAM.md`).
-
-Fill `## Later` after the agreement, when a choice locks an ADR. By **23 October** (proof of concept): one grown event end to end, and `docker compose up` starts cleanly. By **27 November** (prototype): one grown feature at Level 3 or higher (weight ≥ 13), its acceptance criteria, and CI green. By the defence (**17–18 December**): qualities self-assessment and AI disclosure.
+Las fichas y los ADR permiten relacionar las decisiones adoptadas con el código y las pruebas que las demuestran.
