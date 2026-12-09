@@ -18,9 +18,9 @@ Users optionally set an expiration date/time at creation. Accesses after expiry 
 
 ## Later (after the 2 October agreement)
 
-- **ADR:** none | docs/adr/NNNN-….md *(by when a choice locks a module, the broker, or a library)*
+- **ADR:** docs/adr/0009-async -click-ingestion.md
 
-### Acceptance criteria
+### Criterios de aceptacion
 
 - [x] POST /api/link con una fecha de caducidad antigua responde 400 (BadRequest error)
 - [x] POST /api/link con una fecha de caducidad posterior a la fecha actual responde 201, incluye la cabecera Location y el JSON contiene hash.
@@ -30,10 +30,10 @@ Users optionally set an expiration date/time at creation. Accesses after expiry 
 - [x] GET /api/stats/$hash con hash siendo el correspondiente a una url valida (no caducada) devuelve 200 OK con LinkStatsResponse(hash, totalClicks)
 - [x] GET /api/stats/$hash con hash siendo el correspondiente a una url inexistente devuelve 404 Not Found
 
-### Acceptance criteria (instructor)
+### Criterios de aceptacion (profesor)
 
 #### Success
-- [x] `POST /api/link` with `url` and no `expiresAt` returns **201**, `Location`, and JSON `url` + `hash`, and `GET /{hash}` keeps returning **307**
+- [x] `POST /api/link` con `url` y sin `expiresAt` returns **201**, `Location`, and JSON `url` + `hash`, and `GET /{hash}` keeps returning **307**
 - [x] `POST /api/link` with a future ISO-8601 `expiresAt` returns **201** and JSON `url` + `hash`
 - [x] Before `expiresAt`, `GET /{hash}` returns **307** with `Location` = target
 
@@ -46,7 +46,7 @@ Users optionally set an expiration date/time at creation. Accesses after expiry 
 - [x] The **410** is decided from the stored timestamp, so a `GET /{hash}` that the load balancer sends to the other replica is also **410** before any sweep runs
 
 
-### Scale evidence
+### Evidencias de escalabilidad
 
 Se ha arrancado docker compose con todo el sistema (2 replicas de app, broker rabbitmq y BD) y se ha ejecutado docker compose --profile load run --rm k6 que realiza llamadas concurrentes a los metodos POST /api/link para crear una url y GET /{hash} para redireccion.
 Se ha probado a ejecutar usando el perfil de broker y sin el y los resultados en ambos casos han sido los correctos y esperados. Con el broker se han realizado 659 iteraciones en 30 segundos, y se han comprobado 1318 checks, todos han sido correctos. 0 % de peticiones fallidas, mediana 10,8 ms, p95 18,1 ms.
@@ -61,9 +61,7 @@ Se ha utilizado el navegador para probar varias redirecciones y obtencion de dat
 
 
 
-### Qualities
-
-Fill **Assessed** with the grade you claim; **How to test** must falsify that number if it failed.
+### Calidades
 
 | Quality | Assessed | How to test |
 | --- | --- | --- |
@@ -73,5 +71,5 @@ Fill **Assessed** with the grade you claim; **How to test** must falsify that nu
 
 **Indicative total:** 10 / 10
 
-### AI disclosure
+### Declaracion de uso de IA
 **No AI assistance** was used for this feature.

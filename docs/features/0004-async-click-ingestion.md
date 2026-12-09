@@ -20,7 +20,7 @@ Forwards `ClickLoggedEvent` to an external broker (`--profile broker`). The type
 
 - **ADR:** none | docs/adr/NNNN-….md *(by when a choice locks a module, the broker, or a library)*
 
-### Acceptance criteria
+### Criterios de aceptacion
 
 - [x] GET /$hash con hash siendo el correspondiente a una url valida responde 307 Temporary Redirect
 - [x] GET /$hash publica en broker mensaje ClickLoggedIngestionEvent para que de forma asincrona se registre el evento e incremente el contador de clicks en el exchange clicks.ingest, con el hash y el eventId del click.
@@ -29,7 +29,7 @@ Forwards `ClickLoggedEvent` to an external broker (`--profile broker`). The type
 - [x] Con el broker caido, el click no se pierde, se almacena en Outbox transaccional, quedando como publicacion pendiente. El scheduler realiza periodicamente reintentos de entrega de estos mensajes
 - [x] GET /$hash con hash siendo el correspondiente a una url no existente, responde 404 Not Found y no publica ningun mensaje
 
-### Acceptance criteria (instructor)
+### Criterios de aceptacion (profesor)
 #### Success
 - [x] Without the broker profile, `GET /{hash}` returns **307** and `GET /api/stats/{hash}` still reports `totalClicks`
 - [x] An unknown hash returns **404** `ProblemDetails` and does not increase a count
@@ -43,7 +43,7 @@ Forwards `ClickLoggedEvent` to an external broker (`--profile broker`). The type
 #### Events
 - [x] One redirect increases `totalClicks` by 1. Delivering the same `eventId` twice leaves the count unchanged
 
-### Scale evidence
+### Evidencias de escalabilidad
 
 Para probar la scalabilidad del sistema se utiliza docker compose para levantar todo el sistema y se ejecuta docker compose --profile load run --rm k6 que realiza llamadas concurrentes a los metodos POST /api/link para crear una url y GET /{hash} para redireccion, se realiza utilizando el perfil del broker para los eventos sean enviados y consumidos a traves de Rabbitmq.
 Con el broker se han realizado 659 iteraciones en 30 segundos, y se han comprobado 1318 checks, todos han sido correctos. 0 % de peticiones fallidas, mediana 10,8 ms, p95 18,1 ms. No ha habido fallos, por lo que los resultados han sido correctos
@@ -52,9 +52,8 @@ Se ha alcanzado el nivel 4 porque se crea un nuevo evento **ClickLoggedIngestion
 
 Se han realizado tests en **RabbitmqTest** donde se comprueba que los mensajes son recibidos por cada cola segun corresponde y que aunque el broker este caido se ejecutan las redirecciones (devuelve 307), los mensajes quedan pendientes para cuando el broker vuelva a estar disponible, lo que permite que la aplicaccion pueda escalar y no depender de errores en el broker
 
-### Qualities
+### Calidades
 
-Fill **Assessed** with the grade you claim; **How to test** must falsify that number if it failed.
 
 | Quality | Assessed | How to test |
 | --- | --- | --- |
@@ -64,7 +63,7 @@ Fill **Assessed** with the grade you claim; **How to test** must falsify that nu
 
 **Indicative total:** 10 / 10
 
-### AI disclosure
+### Declaracion de uso de IA
 
 - **Tools / skills:** Claude
 - **Used for:** Se ha utilizado para entender el funcionamiento y como interatuar con rabbitmq, asi como apoyo para entender la documentacion consultada sobre rabbitmq y como integrarlo en spring
