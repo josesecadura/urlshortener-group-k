@@ -25,11 +25,11 @@ class LinkStatsListener(
     fun onDeactivated(event: ShortUrlDeactivatedEvent) {
         updateLinkStats.onDeactivated(event)
     }
-
+/*
     @ApplicationModuleListener
     fun onClick(event: ClickLoggedEvent) {
         updateLinkStats.onClick(event)
-    }
+    }*/
 
     @ApplicationModuleListener
     fun onExpired(event: UrlExpirationEvent) {
