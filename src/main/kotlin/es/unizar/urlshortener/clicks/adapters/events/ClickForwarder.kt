@@ -17,11 +17,8 @@ class ClickForwarder(
     @ApplicationModuleListener
     fun on(event: ClickLoggedEvent) {
         // publica un evento en rabbitmq en el exchange que se indica
-        eventsRabbit.convertAndSend("clicks.ingest", "click", ClickLoggedIngestionEvent(event.hash, event.occurredAt, event.eventId, event.browser, event.platform))
-        //eventsRabbit.convertAndSend("analythics.ingest", "click", ClickLoggedIngestionEvent(event.hash, event.occurredAt, event.eventId, event.browser, event.platform))
+        eventsRabbit.convertAndSend("clicks.ingest", "click",
+            ClickLoggedIngestionEvent(event.hash, event.occurredAt, event.eventId, event.browser, event.platform))
 
-                /*// lo publico tambien como evento, para que lo pueda leer en clickIngestion
-        eventos.publishEvent(ClickLoggedIngestionEvent(event.hash, event.occurredAt, event.eventId))
-*/
     }
 }
