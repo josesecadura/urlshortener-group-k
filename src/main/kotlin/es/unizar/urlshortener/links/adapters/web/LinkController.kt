@@ -108,8 +108,15 @@ class LinkController(
             .toUri()
 
     @ExceptionHandler(InvalidUrlException::class)
-    fun invalidUrl(ex: InvalidUrlException): ResponseEntity<Map<String, String>> =
-        ResponseEntity.badRequest().body(mapOf("error" to (ex.message ?: "invalid url")))
+    fun invalidUrl(ex: InvalidUrlException): ResponseEntity<ProblemDetail> {
+        val detail = ex.message ?: "invalid url"
+        val problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detail)
+        problem.title = "Bad Request"
+        problem.type = URI.create("about:blank")
+        problem.instance = ServletUriComponentsBuilder.fromCurrentRequestUri().build().toUri()
+        problem.setProperty("error", detail)
+        return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem)
+    }
 
     @ExceptionHandler(InvalidManagementKeyException::class)
     fun forbidden(ex: InvalidManagementKeyException): ResponseEntity<ProblemDetail> {

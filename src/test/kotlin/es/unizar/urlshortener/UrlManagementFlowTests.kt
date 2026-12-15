@@ -165,6 +165,15 @@ class UrlManagementFlowTests {
             mockMvc
                 .perform(post("/api/link").contentType(APPLICATION_FORM_URLENCODED).param("url", url))
                 .andExpect(status().isBadRequest)
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("about:blank"))
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.detail").value("[${url.trim()}] is not a supported URL"))
+                .andExpect(jsonPath("$.instance").value("http://localhost/api/link"))
+                .andExpect(jsonPath("$.hash").doesNotExist())
+                .andExpect(jsonPath("$.managementKey").doesNotExist())
+                .andExpect(header().doesNotExist("Location"))
             assertEquals(before, links.count())
         }
     }
