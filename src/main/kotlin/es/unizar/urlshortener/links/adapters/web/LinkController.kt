@@ -24,6 +24,8 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.method.annotation.HandlerMethodValidationException
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder
 import java.net.URI
 import java.time.Instant
@@ -146,5 +148,32 @@ class LinkController(
         problem.type = URI.create("about:blank")
         problem.instance = ServletUriComponentsBuilder.fromCurrentRequestUri().build().toUri()
         return ResponseEntity.status(HttpStatus.GONE).body(problem)
+    }
+
+    // excepcion causada por el future. Si al comprobar fecha no cumple formato o es antigua
+    @ExceptionHandler(HandlerMethodValidationException::class)
+    fun futureException(ex: HandlerMethodValidationException): ResponseEntity<ProblemDetail> {
+        val mensajeExcepcion = ex.parameterValidationResults.joinToString()
+        val problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, mensajeExcepcion)
+        // ?:"ExpirationTime have to be a future date, in format ISO8601")
+        problem.title = "Bad request"
+        problem.type = URI.create("about:blank")
+        problem.instance = ServletUriComponentsBuilder.fromCurrentRequestUri().build().toUri()
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(problem)
+    }
+
+    // si se introduce una fecha que no es de tipo Instant salta excepcion MethodArgumentTypeMismatchException
+    @ExceptionHandler(MethodArgumentTypeMismatchException::class)
+    fun futureException(ex: MethodArgumentTypeMismatchException): ResponseEntity<ProblemDetail> {
+        val problem =
+            ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST,
+                "Parameter " + ex.name + " is invalid, must be a valid " + ex.requiredType?.name + " in format ISO8601, received " +
+                    ex.value,
+            )
+        problem.title = "Bad request"
+        problem.type = URI.create("about:blank")
+        problem.instance = ServletUriComponentsBuilder.fromCurrentRequestUri().build().toUri()
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(problem)
     }
 }
